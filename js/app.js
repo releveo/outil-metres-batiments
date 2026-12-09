@@ -79,29 +79,12 @@
     wmts('THR.ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg', { detectRetina: true, minZoom: 16, maxNativeZoom: R ? 20 : 21, maxZoom: R ? 23 : 22, errorTileUrl: VIDE })
   ]);
   const plan = wmts('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png');
-  // parcelles IGN (Parcellaire Express) : le fond semi-transparent des tuiles est retiré à l'affichage,
-  // il ne reste que les traits et les numéros, et la photo garde toute sa netteté
-  const CadastreTraits = L.GridLayer.extend({
-    createTile(c, fait) {
-      const t = this.getTileSize(), cv = document.createElement('canvas');
-      cv.width = t.x; cv.height = t.y;
-      const im = new Image(); im.crossOrigin = 'anonymous';
-      im.onload = () => {
-        const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, t.x, t.y);
-        try { const d = cx.getImageData(0, 0, t.x, t.y), a = d.data; for (let i = 3; i < a.length; i += 4) { if (a[i] < 200) a[i] = 0; else if (a[i - 3] > 180 && a[i - 2] > 70 && a[i - 2] < 200 && a[i - 1] < 110) { a[i - 3] = a[i - 2] = a[i - 1] = 255; a[i] = 200; } } /* limites orange en blanc : pas de confusion avec l'orange des façades */ cx.putImageData(d, 0, 0); } catch (e) { /* tuile telle quelle */ }
-        fait(null, cv);
-      };
-      im.onerror = () => fait(null, cv);
-      im.src = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=CADASTRALPARCELS.PARCELLAIRE_EXPRESS&STYLE=normal' +
-        '&TILEMATRIXSET=PM&TILEMATRIX=' + c.z + '&TILEROW=' + c.y + '&TILECOL=' + c.x + '&FORMAT=image/png';
-      return cv;
-    }
-  });
-  const cadastre = new CadastreTraits({ maxZoom: 22, maxNativeZoom: 19, opacity: 0.85, pane: 'cadastre' });
+  // parcelles IGN (Parcellaire Express), aspect d'origine de l'IGN
+  const cadastre = wmts('CADASTRALPARCELS.PARCELLAIRE_EXPRESS', 'image/png', { opacity: 0.9, pane: 'cadastre' });
 
   const carte = L.map('carte', { layers: [photo], maxZoom: 22 }).setView([46.6, 2.4], 6);
   // calque des parcelles au-dessus de la photo
-  carte.createPane('cadastre'); carte.getPane('cadastre').style.zIndex = 250; carte.getPane('cadastre').style.filter = 'drop-shadow(0 0 1px rgba(0,0,0,.6))'; 
+  carte.createPane('cadastre'); carte.getPane('cadastre').style.zIndex = 250; 
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(carte);
   const fonds = { photo, plan, aucun: null };
   $('#cal-fond').onchange = e => {
