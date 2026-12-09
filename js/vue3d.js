@@ -165,39 +165,7 @@ const VUE3D = (() => {
 
     /* ----- Toit à la Mansart (immeuble haussmannien) : corniche, brisis raide puis terrasson presque plat.
        Retenu seulement si ce modèle colle nettement mieux aux mesures LiDAR qu'un toit ordinaire. ----- */
-    const mansart = (() => {
-      if (!g || hT || !pansT.length) return null;
-      const sP = pansT.reduce((t, p) => t + p.sol, 0);
-      if (!(sP > 0) || pansT.filter(p => p.pente < 30).reduce((t, p) => t + p.sol, 0) / sP < 0.7) return null;
-      const libres = r.anneaux.flatMap(an => an.murs.filter(m => m.type !== 'mitoyen')
-        .map(m => [an.sommets[m.index], an.sommets[(m.index + 1) % an.sommets.length]]));
-      if (!libres.length) return null;
-      const dist = (x, y) => Math.min(...libres.map(s => M.distSegment([x, y], s[0], s[1])));
-      const ech = [];
-      for (let x = Math.min(...xs) + 0.25; x < Math.max(...xs); x += 0.5) for (let y = Math.min(...ys) + 0.25; y < Math.max(...ys); y += 0.5) {
-        if (!M.dansPolygone([x, y], rings)) continue;
-        const z = M.hauteurEn(g, x, y); if (Number.isNaN(z) || z < 1) continue;
-        ech.push([dist(x, y), z]);
-      }
-      const quant = (a, q) => { a = a.slice().sort((u, w) => u - w); return a[Math.min(a.length - 1, Math.floor(q * a.length))]; };
-      const bas = ech.filter(e => e[0] < 0.5).map(e => e[1]), hauts = ech.filter(e => e[0] > 1).map(e => e[1]);
-      if (ech.length < 40 || bas.length < 8 || hauts.length < 20) return null;
-      const hE = quant(bas, 0.5), hTop = quant(hauts, 0.95);
-      if (!(hTop - hE >= 1.5)) return null;
-      const tB = Math.tan(70 * Math.PI / 180);
-      const modele = (d, hB, tT) => Math.min(hE + d * tB, hB + Math.max(0, d - (hB - hE) / tB) * tT, hTop);
-      const err = (hB, tT) => ech.reduce((t, e) => t + Math.min(2, Math.abs(modele(e[0], hB, tT) - e[1])), 0) / ech.length;
-      let best = null, sans = Infinity; // sans = meilleur toit ordinaire (versants depuis la corniche)
-      for (const a of [0, 3, 6, 10, 15, 20, 25, 30, 40, 50]) {
-        const tT = Math.tan(a * Math.PI / 180);
-        sans = Math.min(sans, err(hE, tT));
-        if (a > 30) continue;
-        for (let hB = hE + 1; hB <= hTop + 1e-6; hB += 0.2) { const e = err(hB, tT); if (!best || e < best.e) best = { e, hB, tT, a }; }
-      }
-      if (!best || best.hB - hE < 1.2 || best.e > 0.8 || best.e > 0.8 * sans) return null;
-      const dB = (best.hB - hE) / tB;
-      return { hE, hB: best.hB, pente: best.a, dB, dist, h: (x, y) => modele(dist(x, y), best.hB, best.tT) };
-    })();
+    const mansart = g && !hT && r.toiture && r.toiture.mansart; // toit à la Mansart (calculé avec les surfaces)
     if (mansart) bords.forEach(b => b.forEach(q => { q.h = mansart.h(q.p[0], q.p[1]); }));
 
     /* ----- Toit : triangulation des points du bord + points LiDAR intérieurs ----- */
@@ -239,7 +207,7 @@ const VUE3D = (() => {
     };
     const C_TOIT = new THREE.Color(hT ? 0xb9bec6 : 0x9ca3ad), C_MARCHE = new THREE.Color(0x868d97);
     const cleTerrasse = { genre: 'terrasse' }, cleToit = { genre: 'toit' };
-    const cleBrisis = { genre: 'brisis', surface: 0 }, cleTerrasson = { genre: 'terrasson', surface: 0 };
+    const cleBrisis = { genre: 'brisis' }, cleTerrasson = { genre: 'terrasson' };
     const pos = [], cols = [], clesToit = [];
     const nT = del.triangles.length / 3, panDeTri = new Int32Array(nT).fill(-9); // -9 hors du bâtiment, -1 sans pan
     for (let t = 0; t < nT; t++) {
@@ -249,8 +217,6 @@ const VUE3D = (() => {
       let p = hT || mansart ? null : panEn(cx, cy), marche = false;
       if (mansart) {
         const cle = mansart.dist(cx, cy) < mansart.dB ? cleBrisis : cleTerrasson;
-        const va = loc(pts2[A], hauts[A]), vb = loc(pts2[B], hauts[B]), vc = loc(pts2[C], hauts[C]);
-        cle.surface += vb.clone().sub(va).cross(vc.clone().sub(va)).length() / 2;
         panDeTri[t] = cle === cleBrisis ? 0 : 1; clesToit.push(cle);
         for (const k of [A, C, B]) { const w = loc(pts2[k], hauts[k]); pos.push(w.x, w.y, w.z); cols.push(C_TOIT.r, C_TOIT.g, C_TOIT.b); }
         continue;
@@ -370,8 +336,11 @@ const VUE3D = (() => {
     const NOMS = { facade: 'Façade sur rue', cour: 'Façade sur cour', mitoyen: 'Mitoyen', coupe: 'Coupe' };
     const pre = avecNom ? bat.nom + ' · ' : '';
     const info = k => {
-      if (k === cleBrisis) return { titre: pre + 'Brisis (partie raide du toit) · environ 70°', ligne: f(k.surface, 1) + ' m² (modèle 3D)' };
-      if (k === cleTerrasson) return { titre: pre + 'Terrasson (haut du toit) · pente ' + mansart.pente + '°', ligne: f(k.surface, 1) + ' m² (modèle 3D)' };
+      if (k === cleBrisis || k === cleTerrasson) {
+        const p = mansart.pans[k === cleBrisis ? 0 : 1];
+        return { titre: pre + (k === cleBrisis ? 'Brisis (partie raide du toit)' : 'Terrasson (haut du toit)') + ' · pente ' + Math.round(p.pente) + '°',
+          ligne: f(p.reelle, 1) + ' m² réels (' + f(p.sol, 1) + ' m² au sol)' };
+      }
       if (k === cleTerrasse || k === cleToit) return { titre: pre + (k === cleTerrasse ? 'Toiture-terrasse' : 'Toiture'), ligne: r.surfToiture ? f(r.surfToiture, 1) + ' m²' : '' };
       if (k.lettre) return { titre: pre + 'Pan ' + k.lettre + ' · ' + (k.orientation ? k.orientation.quatre : 'plat') + ' · pente ' + Math.round(k.pente) + '°', ligne: f(k.reelle, 1) + ' m² réels (' + f(k.sol, 1) + ' m² au sol)' };
       return { titre: pre + 'Mur ' + k.numero + ' · ' + NOMS[k.type] + ' · ' + k.orientation.quatre,

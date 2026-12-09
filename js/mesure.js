@@ -672,6 +672,63 @@ const MESURE = (() => {
     return { pans: res, autres, terrasse, hauteurTerrasse: hPlat, niveaux, pas: g.res };
   }
 
+  /* Toit à la Mansart (immeuble haussmannien) : corniche, brisis raide (70°) puis terrasson presque plat.
+     Ajusté aux mesures LiDAR et retenu seulement s'il colle nettement mieux qu'un toit ordinaire.
+     Le LiDAR, vu d'avion, voit mal le brisis : ses pans le sous-estiment, d'où ce modèle. */
+  function mansart(g, anneaux, pans, emprise) {
+    if (!g || !pans || !pans.length) return null;
+    const sP = pans.reduce((t, p) => t + p.sol, 0);
+    if (!(sP > 0) || pans.filter(p => p.pente < 30).reduce((t, p) => t + p.sol, 0) / sP < 0.7) return null;
+    const rings = anneaux.map(a => a.sommets);
+    const libres = anneaux.flatMap(an => an.murs.filter(m => m.type !== 'mitoyen' && m.type !== 'coupe')
+      .map(m => [an.sommets[m.index], an.sommets[(m.index + 1) % an.sommets.length]]));
+    if (!libres.length) return null;
+    const dist = (x, y) => Math.min(...libres.map(s => distSegment([x, y], s[0], s[1])));
+    const xs = rings[0].map(p => p[0]), ys = rings[0].map(p => p[1]);
+    const X1 = Math.min(...xs), X2 = Math.max(...xs), Y1 = Math.min(...ys), Y2 = Math.max(...ys);
+    const ech = [];
+    for (let x = X1 + 0.25; x < X2; x += 0.5) for (let y = Y1 + 0.25; y < Y2; y += 0.5) {
+      if (!dansPolygone([x, y], rings)) continue;
+      const z = hauteurEn(g, x, y); if (Number.isNaN(z) || z < 1) continue;
+      ech.push([dist(x, y), z]);
+    }
+    const quant = (a, q) => { a = a.slice().sort((u, w) => u - w); return a[Math.min(a.length - 1, Math.floor(q * a.length))]; };
+    const bas = ech.filter(e => e[0] < 0.5).map(e => e[1]), hauts = ech.filter(e => e[0] > 1).map(e => e[1]);
+    if (ech.length < 40 || bas.length < 8 || hauts.length < 20) return null;
+    const hE = quant(bas, 0.5), hTop = quant(hauts, 0.95);
+    if (!(hTop - hE >= 1.5)) return null;
+    const tB = Math.tan(70 * Math.PI / 180);
+    const modele = (d, hB, tT) => Math.min(hE + d * tB, hB + Math.max(0, d - (hB - hE) / tB) * tT, hTop);
+    const err = (hB, tT) => ech.reduce((t, e) => t + Math.min(2, Math.abs(modele(e[0], hB, tT) - e[1])), 0) / ech.length;
+    let best = null, sans = Infinity; // sans = meilleur toit ordinaire (versants depuis la corniche)
+    for (const a of [0, 3, 6, 10, 15, 20, 25, 30, 40, 50]) {
+      const tT = Math.tan(a * Math.PI / 180);
+      sans = Math.min(sans, err(hE, tT));
+      if (a > 30) continue;
+      for (let hB = hE + 1; hB <= hTop + 1e-6; hB += 0.2) { const e = err(hB, tT); if (!best || e < best.e) best = { e, hB, tT, a }; }
+    }
+    if (!best || best.hB - hE < 1.2 || best.e > 0.8 || best.e > 0.8 * sans) return null;
+    const dB = (best.hB - hE) / tB, h = (x, y) => modele(dist(x, y), best.hB, best.tT);
+    // surfaces : échantillonnage fin de l'emprise, ramené à l'emprise exacte
+    const pas = emprise > 2000 ? 0.5 : 0.25, kT = 1 / Math.cos(best.a * Math.PI / 180);
+    let nB = 0, nT = 0, rT = 0;
+    for (let x = X1 + pas / 2; x < X2; x += pas) for (let y = Y1 + pas / 2; y < Y2; y += pas) {
+      if (!dansPolygone([x, y], rings)) continue;
+      const d = dist(x, y);
+      if (d < dB) { nB++; continue; }
+      nT++; rT += h(x, y) >= hTop - 1e-6 ? 1 : kT;
+    }
+    const k = emprise / ((nB + nT) || 1);
+    const solB = nB * k, solT = nT * k;
+    return {
+      hE, hB: best.hB, hTop, pente: best.a, dB, dist, h,
+      pans: [
+        { lettre: 'B', nom: 'Brisis (partie raide, au-dessus de la corniche)', pente: 70, sol: solB, reelle: solB / Math.cos(70 * Math.PI / 180), couleur: '#8a94a3' },
+        { lettre: 'T', nom: 'Terrasson (haut du toit)', pente: best.a, sol: solT, reelle: rT * k, couleur: '#6b7280' }
+      ]
+    };
+  }
+
   /* Grille compacte (décimètres, Int16, base64) pour l'enregistrement local. */
   function compacter(g) {
     const t = new Int16Array(g.data.length);
@@ -711,7 +768,7 @@ const MESURE = (() => {
   }
 
   return {
-    parOrientation, hauteurMur, hauteurAuMur, hauteurVoisin, decouperMitoyens, quantile, distSegment, hauteursToit, pansToiture, compacter, decompacter, hauteurEn,
+    parOrientation, hauteurMur, hauteurAuMur, hauteurVoisin, decouperMitoyens, quantile, distSegment, hauteursToit, pansToiture, mansart, compacter, decompacter, hauteurEn,
     REG, nettoyer, simplifier, orienter, aireSignee, dansAnneau, dansPolygone,
     partDonnees, affinerAnneau, calculerAnneau, controlerAnneau, orientation, len, sub, add, mul, dot, unit
   };

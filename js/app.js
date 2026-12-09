@@ -344,11 +344,13 @@
       p.lettre = lettre(i); p.couleur = COULEURS_PANS[i % COULEURS_PANS.length];
       p.orientation = p.pente < 7 || !p.descente ? null : M.orientation(GEO.azimut(p.centre, p.descente));
     });
+    // immeuble haussmannien : toit à la Mansart (brisis + terrasson) à la place des pans
+    if (toiture && !toiture.terrasse) toiture.mansart = M.mansart(g, anneaux, toiture.pans, Math.abs(aire));
     return {
       anneaux, murs, aire, saisie, niveauxBat,
       toit: M.hauteursToit(g, anneaux.map(a => a.sommets)),
       toiture,
-      surfToiture: toiture ? (toiture.terrasse ? Math.abs(aire) : toiture.pans.reduce((t, p) => t + p.reelle, 0)) : null,
+      surfToiture: toiture ? (toiture.terrasse ? Math.abs(aire) : (toiture.mansart ? toiture.mansart.pans : toiture.pans).reduce((t, p) => t + p.reelle, 0)) : null,
       facades: somme(m => m.type === 'facade' || m.type === 'cour'),
       mitoyens: somme(m => m.type === 'mitoyen'),
       surfFacades: avecH.length ? avecH.reduce((t, m) => t + m.surfFacade, 0) : null,
@@ -638,6 +640,13 @@
       toitHtml = '<div class="pp">Toiture</div>' +
         (t.terrasse
           ? '<p class="aide">Toiture-terrasse détectée (' + nb(t.hauteurTerrasse, 1) + ' m au-dessus du sol). Surface = emprise complète, jusqu’au nu extérieur des murs.</p>'
+          : t.mansart
+          ? '<table><thead><tr><th>Partie</th><th></th><th class="chiffre">Pente</th><th class="chiffre">Au sol</th><th class="chiffre">Réelle</th></tr></thead><tbody>' +
+            t.mansart.pans.map(p => '<tr><td><span class="num" style="--c:#6b7280">' + p.lettre + '</span></td><td>' + p.nom + '</td>' +
+              '<td class="chiffre">' + Math.round(p.pente) + '°</td><td class="chiffre">' + nb(p.sol, 1) + ' m²</td>' +
+              '<td class="chiffre">' + nb(p.reelle, 1) + ' m²</td></tr>').join('') + '</tbody></table>' +
+            '<p class="aide">Toit à la Mansart reconnu (immeuble haussmannien) : corniche à ' + nb(t.mansart.hE, 1) + ' m, brisis jusqu’à ' + nb(t.mansart.hB, 1) +
+            ' m, terrasson jusqu’à ' + nb(t.mansart.hTop, 1) + ' m. Le brisis, presque vertical, est mal vu par le laser : sa surface vient du modèle ajusté aux mesures.</p>'
           : '<table><thead><tr><th>Pan</th><th>Orientation</th><th class="chiffre">Pente</th><th class="chiffre">Au sol</th><th class="chiffre">Réelle</th></tr></thead><tbody>' +
             t.pans.map(p => '<tr><td><span class="num" style="--c:#6b7280">' + p.lettre + '</span></td>' +
               '<td>' + (p.orientation ? p.orientation.quatre + ' <span class="gris">' + p.orientation.degres + '°</span>' : 'Plat') + '</td>' +

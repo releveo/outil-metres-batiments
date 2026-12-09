@@ -103,14 +103,15 @@ const EXPORT = (() => {
       }
       if (r.toiture && r.toiture.pans.length && !r.toiture.terrasse) {
         ws.addRow([]);
-        ws.addRow(['Pans de toiture']).getCell(1).font = { bold: true, size: 12 };
-        entete(ws.addRow(['Pan', 'Orientation', 'Pente (°)', 'Au sol (m²)', 'Réelle (m²)']));
-        for (const p of r.toiture.pans) {
-          const l = ws.addRow([p.lettre, p.orientation ? p.orientation.quatre + ' (' + p.orientation.degres + '°)' : 'Plat', Math.round(p.pente), arrondi(p.sol, 1), arrondi(p.reelle, 1)]);
+        ws.addRow([r.toiture.mansart ? 'Toiture à la Mansart' : 'Pans de toiture']).getCell(1).font = { bold: true, size: 12 };
+        entete(ws.addRow(['Pan', r.toiture.mansart ? 'Partie' : 'Orientation', 'Pente (°)', 'Au sol (m²)', 'Réelle (m²)']));
+        for (const p of (r.toiture.mansart ? r.toiture.mansart.pans : r.toiture.pans)) {
+          const l = ws.addRow([p.lettre, p.nom || (p.orientation ? p.orientation.quatre + ' (' + p.orientation.degres + '°)' : 'Plat'), Math.round(p.pente), arrondi(p.sol, 1), arrondi(p.reelle, 1)]);
           l.eachCell(c => { c.border = cadre; });
           l.getCell(4).numFmt = '0.0'; l.getCell(5).numFmt = '0.0';
         }
-        ws.addRow(['', 'Pans détectés dans le relief LiDAR ; surfaces au sol couvrant toute l’emprise jusqu’au nu extérieur des murs (débords non compris). Réelle = au sol ÷ cos(pente).']).getCell(2).font = { italic: true, color: { argb: 'FF666666' } };
+        if (r.toiture.mansart) ws.addRow(['', 'Toit à la Mansart (immeuble haussmannien) : brisis et terrasson ajustés aux mesures LiDAR ; le brisis, presque vertical, est mal vu par le laser.']).getCell(2).font = { italic: true, color: { argb: 'FF666666' } };
+        else ws.addRow(['', 'Pans détectés dans le relief LiDAR ; surfaces au sol couvrant toute l’emprise jusqu’au nu extérieur des murs (débords non compris). Réelle = au sol ÷ cos(pente).']).getCell(2).font = { italic: true, color: { argb: 'FF666666' } };
       }
       if ((bat.mesures || []).length) {
         ws.addRow([]);
@@ -264,12 +265,12 @@ const EXPORT = (() => {
         let y2 = doc.lastAutoTable.finalY + 18;
         if (y2 > 250) { doc.addPage(); y2 = 20; }
         doc.setFontSize(11); doc.setTextColor(20);
-        doc.text('Pans de toiture - surface réelle totale : ' + nb(r.surfToiture, 1) + ' m²', 14, y2);
-        const pans = r.toiture.pans;
+        doc.text((r.toiture.mansart ? 'Toiture à la Mansart' : 'Pans de toiture') + ' - surface réelle totale : ' + nb(r.surfToiture, 1) + ' m²', 14, y2);
+        const pans = r.toiture.mansart ? r.toiture.mansart.pans : r.toiture.pans;
         doc.autoTable({
           startY: y2 + 3,
-          head: [['Pan', 'Orientation', 'Pente', 'Au sol', 'Surface réelle']],
-          body: pans.map(p => [p.lettre, p.orientation ? p.orientation.quatre + ' (' + p.orientation.degres + '°)' : 'Plat',
+          head: [['Pan', r.toiture.mansart ? 'Partie' : 'Orientation', 'Pente', 'Au sol', 'Surface réelle']],
+          body: pans.map(p => [p.lettre, p.nom ? p.nom : p.orientation ? p.orientation.quatre + ' (' + p.orientation.degres + '°)' : 'Plat',
             Math.round(p.pente) + '°', nb(p.sol, 1) + ' m²', nb(p.reelle, 1) + ' m²']),
           styles: { fontSize: 9, cellPadding: 1.8 },
           headStyles: { fillColor: [15, 23, 42] },
@@ -284,7 +285,7 @@ const EXPORT = (() => {
           margin: { left: 14, right: 14 }
         });
         doc.setFontSize(7.5); doc.setTextColor(110);
-        doc.text(doc.splitTextToSize('Pans détectés dans le relief LiDAR HD IGN ; surfaces au sol couvrant toute l’emprise jusqu’au nu extérieur des murs (débords non compris). ' +
+        doc.text(doc.splitTextToSize(r.toiture.mansart ? 'Toit à la Mansart (immeuble haussmannien) : brisis et terrasson ajustés aux mesures LiDAR HD IGN ; le brisis, presque vertical, est mal vu par le laser. Surface réelle = surface au sol / cos(pente).' : 'Pans détectés dans le relief LiDAR HD IGN ; surfaces au sol couvrant toute l’emprise jusqu’au nu extérieur des murs (débords non compris). ' +
           'Orientation = sens de la descente du pan. Surface réelle = surface au sol / cos(pente).', 182), 14, doc.lastAutoTable.finalY + 5);
       }
       if ((bat.mesures || []).length) {
