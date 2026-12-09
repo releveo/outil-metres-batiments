@@ -12,12 +12,17 @@ const GEO = (() => {
   const WMSR = 'https://data.geopf.fr/wms-r/wms';
   const COUCHE_MNH = 'IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93';
 
+  // serveur IGN saturé (429) ou en panne passagère (502-504) : on réessaie deux fois avant d'abandonner
   async function lireJson(url) {
     let r;
-    try { r = await fetch(url); }
-    catch (e) { throw new Error('Impossible de joindre les serveurs IGN (connexion internet ?)'); }
-    if (!r.ok) throw new Error('Serveur IGN indisponible (erreur ' + r.status + ')');
-    return r.json();
+    for (let essai = 0; ; essai++) {
+      try { r = await fetch(url); }
+      catch (e) { throw new Error('Impossible de joindre les serveurs IGN (connexion internet ?)'); }
+      if (r.ok) return r.json();
+      if (essai >= 2 || ![429, 502, 503, 504].includes(r.status)) break;
+      await new Promise(f => setTimeout(f, 1200 * (essai + 1)));
+    }
+    throw new Error(r.status === 429 ? 'Serveur IGN surchargé, réessayez dans quelques secondes' : 'Serveur IGN indisponible (erreur ' + r.status + ')');
   }
 
   function urlWfs(couche, x1, y1, x2, y2, nombre) {
@@ -33,8 +38,14 @@ const GEO = (() => {
   }
 
   /* Bâtiments dessinés au cadastre (tracé aux murs). */
-  async function batimentsCadastre(x1, y1, x2, y2) {
-    const d = await lireJson(urlWfs('CADASTRALPARCELS.PARCELLAIRE_EXPRESS:batiment', x1, y1, x2, y2, 500));
+  async function batimentsCadastre(x1, y1, x2, y2, nombre = 500) {
+    const d = await lireJson(urlWfs('CADASTRALPARCELS.PARCELLAIRE_EXPRESS:batiment', x1, y1, x2, y2, nombre));
+    return d.features || [];
+  }
+
+  /* Parcelles cadastrales d'un rectangle (pour le dessin du cadastre sur la photo). */
+  async function parcellesZone(x1, y1, x2, y2) {
+    const d = await lireJson(urlWfs('CADASTRALPARCELS.PARCELLAIRE_EXPRESS:parcelle', x1, y1, x2, y2, 5000));
     return d.features || [];
   }
 
@@ -114,5 +125,5 @@ const GEO = (() => {
     return (Math.atan2(y, x) / r + 360) % 360;
   }
 
-  return { versL93, versWGS, batiments, batimentsCadastre, parcelles, hauteurs, adresseInverse, chercherAdresse, azimut };
+  return { versL93, versWGS, batiments, batimentsCadastre, parcelles, parcellesZone, hauteurs, adresseInverse, chercherAdresse, azimut };
 })();

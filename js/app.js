@@ -84,13 +84,42 @@
   // plan IGN pour se repérer de loin ; le cadastre prend le relais en zoomant
   const planLoin = wmts('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png', { maxZoom: 16 });
   // cadastre : style IGN « Parcellaire Express » sur la photo, style « PCI vecteur » (comme cartes.gouv.fr) sur le plan
-  const cadPhoto = wmts('CADASTRALPARCELS.PARCELLAIRE_EXPRESS', 'image/png', { opacity: 0.9, pane: 'cadastre' });
+  // sur la photo : limites de parcelles et bâtiments du cadastre redessinés en orange, sans les numéros
+  // (un seul chargement par déplacement de la carte, à partir du zoom 17)
+  const cadPhoto = L.layerGroup();
+  let cadZone = null, cadMinuteur = null, cadJeton = 0;
+  const chargerCadPhoto = async () => {
+    if (!carte.hasLayer(cadPhoto)) return;
+    if (carte.getZoom() < 17) { cadPhoto.clearLayers(); cadZone = null; return; }
+    const bb = carte.getBounds().pad(0.15);
+    const a = GEO.versL93(bb.getWest(), bb.getSouth()), b = GEO.versL93(bb.getEast(), bb.getNorth());
+    const z = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    const v = carte.getBounds(), va = GEO.versL93(v.getWest(), v.getSouth()), vb = GEO.versL93(v.getEast(), v.getNorth());
+    if (cadZone && va[0] >= cadZone[0] && va[1] >= cadZone[1] && vb[0] <= cadZone[2] && vb[1] <= cadZone[3]) return; // déjà chargé
+    const jeton = ++cadJeton;
+    try {
+      const [P, B] = await Promise.all([GEO.parcellesZone(...z), GEO.batimentsCadastre(...z, 5000)]);
+      if (jeton !== cadJeton || !carte.hasLayer(cadPhoto)) return;
+      const ll = f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)
+        .map(pc => pc.map(r => r.map(q => { const w = GEO.versWGS(q[0], q[1]); return [w[1], w[0]]; })));
+      const rendu = cadRendu;
+      cadPhoto.clearLayers();
+      cadPhoto.addLayer(L.polygon(B.map(ll), { renderer: rendu, interactive: false, color: '#ff8c00', weight: 1.2, opacity: 0.95, fillColor: '#ff8c00', fillOpacity: 0.16 }));
+      cadPhoto.addLayer(L.polygon(P.map(ll), { renderer: rendu, interactive: false, color: '#ffaa28', weight: 1.6, opacity: 0.95, fill: false }));
+      cadZone = z;
+    } catch (e) { console.warn('Cadastre photo :', e.message); }
+  };
+  const planifierCadPhoto = () => { clearTimeout(cadMinuteur); cadMinuteur = setTimeout(chargerCadPhoto, 350); };
+  cadPhoto.on('add', () => { cadZone = null; planifierCadPhoto(); });
+  cadPhoto.on('remove', () => { cadJeton++; cadPhoto.clearLayers(); cadZone = null; });
   // plan cadastral redessiné par l'IGN à chaque zoom (service WMS vecteur) : traits et numéros nets même de très près
   const cadPlan = L.tileLayer.wms('https://data.geopf.fr/wms-v/ows', { layers: 'CADASTRALPARCELS.PCI_VECTEUR', format: 'image/png', transparent: true,
     version: '1.3.0', tileSize: 512, minZoom: 15, maxZoom: 22, pane: 'cadastre', attribution: '© IGN Géoplateforme' });
 
   const carte = L.map('carte', { maxZoom: 22 }).setView([46.6, 2.4], 6);
   carte.createPane('cadastre'); carte.getPane('cadastre').style.zIndex = 250;
+  const cadRendu = L.canvas({ pane: 'cadastre', padding: 0.3 });
+  carte.on('moveend', planifierCadPhoto);
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(carte);
   $('#cal-cotes').onchange = () => dessiner();
   // coordonnées Lambert 93 sous la souris et échelle

@@ -110,7 +110,24 @@ const VUE3D = (() => {
     });
     // toiture-terrasse : toit plat à la hauteur de la terrasse (édicules et bruit LiDAR gommés)
     const hT = r.toiture && r.toiture.terrasse ? r.toiture.hauteurTerrasse : null;
-    if (hT) bords.forEach(b => b.forEach(q => { q.h = hT; }));
+    // chaque point prend la hauteur du toit plat le plus proche (plusieurs niveaux possibles)
+    const pasNv = r.toiture ? r.toiture.pas : 0.5, carteN = new Map();
+    if (hT) (r.toiture.niveaux || []).forEach(n => n.cellules.forEach(q => carteN.set(Math.floor(q[0] / pasNv) + ',' + Math.floor(q[1] / pasNv), n.hauteur)));
+    const hNiveau = (x, y) => {
+      if (!carteN.size) return hT;
+      const i = Math.floor(x / pasNv), j = Math.floor(y / pasNv);
+      // vote dans un carré de 3,5 m : limite entre deux niveaux lissée (pas d'escalier)
+      for (let d = 3; d <= 30; d++) {
+        const votes = new Map();
+        for (let di = -d; di <= d; di++) for (let dj = -d; dj <= d; dj++) {
+          if (d > 3 && Math.max(Math.abs(di), Math.abs(dj)) !== d) continue;
+          const h = carteN.get((i + di) + ',' + (j + dj)); if (h != null) votes.set(h, (votes.get(h) || 0) + 1);
+        }
+        if (votes.size) return [...votes].sort((u, w) => w[1] - u[1])[0][0];
+      }
+      return hT;
+    };
+    if (hT) bords.forEach(b => b.forEach(q => { q.h = hNiveau(q.p[0], q.p[1]); }));
 
     /* ----- Toit en pente dessiné pan par pan : chaque point prend la hauteur du plan de son pan
        (plan ajusté aux mesures LiDAR, le même qui donne pente et surface dans le tableau).
@@ -154,7 +171,7 @@ const VUE3D = (() => {
       for (let x = Math.min(...xs) + 0.25; x < Math.max(...xs); x += 0.5) {
         for (let y = Math.min(...ys) + 0.25; y < Math.max(...ys); y += 0.5) {
           if (!M.dansPolygone([x, y], rings) || !loin(x, y)) continue;
-          const h = hT || (enPlans ? aplanir(x, y, M.hauteurEn(g, x, y)) : M.hauteurEn(g, x, y));
+          const h = hT ? hNiveau(x, y) : (enPlans ? aplanir(x, y, M.hauteurEn(g, x, y)) : M.hauteurEn(g, x, y));
           if (Number.isNaN(h)) continue;
           pts2.push([x, y]); hauts.push(h);
         }
@@ -184,7 +201,7 @@ const VUE3D = (() => {
       const cx = (pts2[A][0] + pts2[B][0] + pts2[C][0]) / 3, cy = (pts2[A][1] + pts2[B][1] + pts2[C][1]) / 3;
       if (!M.dansPolygone([cx, cy], rings)) continue;
       let p = hT ? null : panEn(cx, cy), marche = false;
-      if (enPlans) { const hs = [hauts[A], hauts[B], hauts[C]]; if (Math.max(...hs) - Math.min(...hs) > 0.6) { marche = true; p = null; } }
+      if (enPlans || hT) { const hs = [hauts[A], hauts[B], hauts[C]]; if (Math.max(...hs) - Math.min(...hs) > 0.6) { marche = true; p = null; } }
       panDeTri[t] = p ? pans.indexOf(p) : -1;
       clesToit.push(marche ? null : hT ? cleTerrasse : (p || cleToit));
       const ct = marche ? C_MARCHE : C_TOIT;
@@ -340,6 +357,16 @@ const VUE3D = (() => {
     const feats = await GEO.batiments(x1, y1, x2, y2);
     const loc = (p, h) => new THREE.Vector3(p[0] - ox, h, -(p[1] - oy));
     const pos = [], traits = [];
+    const recouvre = (ext, nos) => { // part de l'emprise du voisin située dans nos bâtiments (échantillonnage)
+      const xs = ext.map(p => p[0]), ys = ext.map(p => p[1]), ax = Math.min(...xs), bx = Math.max(...xs), ay = Math.min(...ys), by = Math.max(...ys);
+      let n = 0, k = 0;
+      for (let i = 0.5; i < 12; i++) for (let j = 0.5; j < 12; j++) {
+        const p = [ax + (bx - ax) * i / 12, ay + (by - ay) * j / 12];
+        if (!M.dansPolygone(p, [ext])) continue;
+        n++; if (nos.some(rs => M.dansPolygone(p, rs))) k++;
+      }
+      return n ? k / n : 0;
+    };
     const centre = r => { let a = 0, cx = 0, cy = 0; r.forEach((p, i) => { const q = r[(i + 1) % r.length], c = p[0] * q[1] - q[0] * p[1]; a += c; cx += (p[0] + q[0]) * c; cy += (p[1] + q[1]) * c; }); return a ? [cx / (3 * a), cy / (3 * a)] : r[0]; };
     for (const f of feats) {
       const h = +f.properties.hauteur;
@@ -348,9 +375,11 @@ const VUE3D = (() => {
         const ext = pc[0].map(q => [q[0], q[1]]); if (ext.length > 3) ext.pop();
         if (ext.length < 3) continue;
         // déjà relevé ? (son centre dans un de nos bâtiments, ou l'inverse)
-        const c = centre(ext);
-        if (c[0] < x1 || c[0] > x2 || c[1] < y1 || c[1] > y2) continue; // hors du sol photo
-        if (nos.some(rs => M.dansPolygone(c, rs)) || nos.some(rs => M.dansPolygone(centre(rs[0]), [ext]))) continue;
+        // gardé dès qu'un bout du bâtiment entre dans le cadre (un grand voisin collé a souvent son centre dehors)
+        const dansCadre = p => p[0] >= x1 && p[0] <= x2 && p[1] >= y1 && p[1] <= y2;
+        if (!ext.some(dansCadre) && !dansCadre(centre(ext))) continue;
+        // déjà relevé ? écarté seulement s'il recouvre en grande partie un de nos bâtiments
+        if (recouvre(ext, nos) > 0.4) continue;
         const H = h > 0 ? h : 0.3;
         // murs
         ext.forEach((p, i) => {

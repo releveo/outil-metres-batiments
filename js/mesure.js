@@ -655,7 +655,13 @@ const MESURE = (() => {
     // (édicules, cheminées, bruit) sont réparties entre les pans au prorata de leur surface
     const classe = res.reduce((t, p) => t + p.sol, 0);
     const plat = res.filter(p => p.pente < 7).reduce((t, p) => t + p.sol, 0);
-    const terrasse = classe > 0 && plat / classe >= 0.7;
+    // terrasse : le plus grand pan est plat et les pans plats dominent parmi les pans significatifs
+    // (les petits morceaux en pente sont des édicules, acrotères, gaines : bruit du relevé)
+    const sig = res.filter(p => p.sol >= 8), sigS = sig.reduce((t, p) => t + p.sol, 0);
+    const platSig = sig.filter(p => p.pente < 7).reduce((t, p) => t + p.sol, 0);
+    const terrasse = classe > 0 && (plat / classe >= 0.7 || (res[0] && res[0].pente < 7 && sigS > 0 && platSig / sigS >= 0.55));
+    // niveaux de la terrasse (un immeuble peut avoir plusieurs toits plats à des hauteurs différentes)
+    const niveaux = terrasse ? res.filter(p => p.pente < 7 && p.sol >= 8).map(p => ({ hauteur: p.hauteur, cellules: p.cellules })) : [];
     const autres = Math.max(0, emprise - classe);
     if (classe > 0) res.forEach(p => {
       p.solMesure = p.sol;
@@ -663,7 +669,7 @@ const MESURE = (() => {
       p.reelle = p.pente < 7 ? p.sol : p.sol / Math.cos(p.pente * Math.PI / 180);
     });
     const hPlat = terrasse ? res.find(p => p.pente < 7).hauteur : null;
-    return { pans: res, autres, terrasse, hauteurTerrasse: hPlat, pas: g.res };
+    return { pans: res, autres, terrasse, hauteurTerrasse: hPlat, niveaux, pas: g.res };
   }
 
   /* Grille compacte (décimètres, Int16, base64) pour l'enregistrement local. */
