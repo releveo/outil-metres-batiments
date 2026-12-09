@@ -43,8 +43,8 @@ const EXPORT = (() => {
     const syn = wb.addWorksheet('Synthèse');
     syn.columns = [
       { header: 'Bâtiment', width: 28 }, { header: 'Adresse', width: 40 }, { header: 'Parcelle', width: 24 },
-      { header: 'Façades (m)', width: 13 }, { header: 'Mitoyens (m)', width: 13 }, { header: 'Périmètre (m)', width: 14 },
-      { header: 'Emprise au sol (m²)', width: 16 }, { header: 'Hauteur max (m)', width: 14 }, { header: 'Surface façades (m²)', width: 17 }, { header: 'Surface mitoyens (m²)', width: 17 }, { header: 'Surface toiture (m²)', width: 17 }, { header: 'Source', width: 12 }, { header: 'Date', width: 12 }
+      { header: 'Murs extérieurs (m)', width: 16 }, { header: 'Mitoyens (m)', width: 13 }, { header: 'Périmètre (m)', width: 14 },
+      { header: 'Emprise au sol (m²)', width: 16 }, { header: 'Hauteur max (m)', width: 14 }, { header: 'Surface murs extérieurs (m²)', width: 20 }, { header: 'Surface mitoyens (m²)', width: 17 }, { header: 'Surface toiture (m²)', width: 17 }, { header: 'Source', width: 12 }, { header: 'Date', width: 12 }
     ];
     entete(syn.getRow(1));
     syn.getRow(1).height = 30;
@@ -69,7 +69,7 @@ const EXPORT = (() => {
       ws.addRow([]);
       entete(ws.addRow(['N°', 'Type', 'Longueur (m)', 'Orientation', 'Azimut (°)', 'Hauteur (m)', 'Source hauteur', 'Surface façade (m²)', 'Surface mitoyenne (m²)']));
       for (const m of r.murs) {
-        const l = ws.addRow([m.numero, TYPES[m.type] + (m.manuel ? ' (corrigé)' : m.auto ? ' (voisin bas)' : ''), arrondi(m.longueur), m.orientation.huit, m.orientation.degres,
+        const l = ws.addRow([m.numero, TYPES[m.type] + (m.manuel ? ' (corrigé)' : m.auto ? ' (voisin bas)' : ''), arrondi(m.longueur), m.orientation.quatre, m.orientation.degres,
           m.H ? arrondi(m.H, 2) : '', m.sourceH === 'saisie' ? 'HSPM × niveaux' : m.sourceH === 'lidar' ? 'LiDAR' : '',
           m.surfFacade != null ? arrondi(m.surfFacade, 1) : '', m.surfMitoyen != null ? arrondi(m.surfMitoyen, 1) : '']);
         l.eachCell(c => { c.border = cadre; });
@@ -80,33 +80,33 @@ const EXPORT = (() => {
         const l = ws.addRow(['', lib, v]);
         l.getCell(2).font = { bold: true }; l.getCell(3).font = { bold: true }; l.getCell(3).numFmt = f;
       };
-      tot('Façades (m)', arrondi(r.facades));
+      tot('Murs extérieurs (m)', arrondi(r.facades));
       tot('Mitoyens (m)', arrondi(r.mitoyens));
       tot('Périmètre (m)', arrondi(r.perimetre));
       tot('Emprise (m²)', arrondi(r.aire, 1), '0.0');
       if (r.toit) tot('Hauteur max (m)', arrondi(r.toit.max, 1), '0.0');
-      if (r.surfFacades != null) tot('Surface façades (m²)', arrondi(r.surfFacades, 1), '0.0');
+      if (r.surfFacades != null) tot('Surface murs extérieurs (m²)', arrondi(r.surfFacades, 1), '0.0');
       if (r.surfMitoyens != null) tot('Surface mitoyens (m²)', arrondi(r.surfMitoyens, 1), '0.0');
       if (r.surfToiture != null) tot('Surface toiture (m²)' + (r.toiture.terrasse ? ' - terrasse' : ''), arrondi(r.surfToiture, 1), '0.0');
       const gO = MESURE.parOrientation(r.murs);
       if (gO.length) {
         ws.addRow([]);
-        ws.addRow(['Façades par orientation']).getCell(1).font = { bold: true, size: 12 };
+        ws.addRow(['Murs extérieurs par orientation']).getCell(1).font = { bold: true, size: 12 };
         entete(ws.addRow(['Orient.', 'Murs', 'Longueur (m)', 'Surface façade (m²)']));
         for (const e of gO) {
-          const l = ws.addRow([e.orientation, e.murs.join(', '), arrondi(e.longueur), e.sansH ? '' : arrondi(e.surface, 1)]);
+          const l = ws.addRow([e.orientation, e.murs.join(', '), arrondi(e.longueur), e.surface > 0 ? arrondi(e.surface, 1) : '']);
           l.eachCell(c => { c.border = cadre; }); l.getCell(3).numFmt = '0.00'; l.getCell(4).numFmt = '0.0';
         }
         const t = ws.addRow(['Total', '', arrondi(gO.reduce((a, e) => a + e.longueur, 0)), gO.some(e => e.sansH) ? '' : arrondi(gO.reduce((a, e) => a + e.surface, 0), 1)]);
         t.eachCell(c => { c.border = cadre; c.font = { bold: true }; }); t.getCell(3).numFmt = '0.00'; t.getCell(4).numFmt = '0.0';
-        ws.addRow(['', 'Façades et murs sur cour. « (haut) » = mur mitoyen dont seule la partie au-dessus du voisin est comptée (surface seulement, sa longueur reste en mitoyen). Orientation = direction vers laquelle le mur regarde.']).getCell(2).font = { italic: true, color: { argb: 'FF666666' } };
+        ws.addRow(['', 'Murs extérieurs = façades sur rue et sur cour. « (haut) » = mur mitoyen dont seule la partie au-dessus du voisin est comptée (surface seulement, sa longueur reste en mitoyen). Orientation = direction vers laquelle le mur regarde.']).getCell(2).font = { italic: true, color: { argb: 'FF666666' } };
       }
       if (r.toiture && r.toiture.pans.length && !r.toiture.terrasse) {
         ws.addRow([]);
         ws.addRow(['Pans de toiture']).getCell(1).font = { bold: true, size: 12 };
         entete(ws.addRow(['Pan', 'Orientation', 'Pente (°)', 'Au sol (m²)', 'Réelle (m²)']));
         for (const p of r.toiture.pans) {
-          const l = ws.addRow([p.lettre, p.orientation ? p.orientation.huit + ' (' + p.orientation.degres + '°)' : 'Plat', Math.round(p.pente), arrondi(p.sol, 1), arrondi(p.reelle, 1)]);
+          const l = ws.addRow([p.lettre, p.orientation ? p.orientation.quatre + ' (' + p.orientation.degres + '°)' : 'Plat', Math.round(p.pente), arrondi(p.sol, 1), arrondi(p.reelle, 1)]);
           l.eachCell(c => { c.border = cadre; });
           l.getCell(4).numFmt = '0.0'; l.getCell(5).numFmt = '0.0';
         }
@@ -130,10 +130,10 @@ const EXPORT = (() => {
     const gT = MESURE.parOrientation(tousMurs);
     if (gT.length) {
       syn.addRow([]);
-      syn.addRow(['Façades par orientation' + (liste.length > 1 ? ' (tous les bâtiments)' : '')]).getCell(1).font = { bold: true, size: 12 };
+      syn.addRow(['Murs extérieurs par orientation' + (liste.length > 1 ? ' (tous les bâtiments)' : '')]).getCell(1).font = { bold: true, size: 12 };
       entete(syn.addRow(['Orientation', 'Murs', '', 'Longueur (m)', 'Surface façade (m²)']));
       for (const e of gT) {
-        const l = syn.addRow([e.orientation, e.murs.length + ' mur' + (e.murs.length > 1 ? 's' : ''), '', arrondi(e.longueur), e.sansH ? '' : arrondi(e.surface, 1)]);
+        const l = syn.addRow([e.orientation, e.murs.length + ' mur' + (e.murs.length > 1 ? 's' : ''), '', arrondi(e.longueur), e.surface > 0 ? arrondi(e.surface, 1) : '']);
         l.eachCell(c => { c.border = cadre; }); l.getCell(4).numFmt = '0.00'; l.getCell(5).numFmt = '0.0';
       }
       const t = syn.addRow(['Total', '', '', arrondi(gT.reduce((a, e) => a + e.longueur, 0)), gT.some(e => e.sansH) ? '' : arrondi(gT.reduce((a, e) => a + e.surface, 0), 1)]);
@@ -193,7 +193,7 @@ const EXPORT = (() => {
     doc.autoTable({
       startY,
       head: [avecMurs ? ['Orientation', 'Murs', 'Longueur', 'Surface façade'] : ['Orientation', 'Nombre de murs', 'Longueur', 'Surface façade']],
-      body: g.map(e => [e.orientation, avecMurs ? e.murs.join(', ') : String(e.murs.length), nb(e.longueur) + ' m', e.sansH ? '-' : nb(e.surface, 1) + ' m²']),
+      body: g.map(e => [e.orientation, avecMurs ? e.murs.join(', ') : String(e.murs.length), nb(e.longueur) + ' m', e.surface > 0 ? nb(e.surface, 1) + ' m²' : '-']),
       foot: [['Total', '', nb(g.reduce((a, e) => a + e.longueur, 0)) + ' m', sansH ? '-' : nb(g.reduce((a, e) => a + e.surface, 0), 1) + ' m²']],
       styles: { fontSize: 9, cellPadding: 1.8 }, headStyles: { fillColor: [15, 23, 42] }, footStyles: { fillColor: [230, 233, 237], textColor: 20 },
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 26 }, 2: { halign: 'right' }, 3: { halign: 'right' } },
@@ -217,25 +217,19 @@ const EXPORT = (() => {
 
       doc.setTextColor(20);
       const y0 = 142;
-      [['Façades', nb(r.facades) + ' m'], ['Mitoyens', nb(r.mitoyens) + ' m'],
-        ['Périmètre', nb(r.perimetre) + ' m'], ['Emprise au sol', nb(r.aire, 1) + ' m²'],
-        ['Hauteur max', r.toit ? nb(r.toit.max, 1) + ' m' : '-']].forEach((c, i) => {
-        const x = 14 + i * 37;
+      const s2 = v => v != null ? nb(v, 1) + ' m²' : '-';
+      [['Murs extérieurs (' + nb(r.facades) + ' m)', s2(r.surfFacades)], ['Mitoyens (' + nb(r.mitoyens) + ' m)', s2(r.surfMitoyens)],
+        ['Toiture', s2(r.surfToiture)], ['Emprise au sol', nb(r.aire, 1) + ' m²']].forEach((c, i) => {
+        const x = 14 + i * 46;
         doc.setFontSize(12); doc.text(c[1], x, y0);
         doc.setFontSize(8); doc.setTextColor(110); doc.text(c[0], x, y0 + 4); doc.setTextColor(20);
       });
 
-      if (r.surfFacades != null) {
-        doc.setFontSize(9); doc.setTextColor(60);
-        doc.text('Surface des façades : ' + nb(r.surfFacades, 1) + ' m²    Surface des mitoyens : ' + nb(r.surfMitoyens, 1) + ' m²' +
-          (r.surfToiture != null ? '    Toiture' + (r.toiture.terrasse ? ' (terrasse)' : '') + ' : ' + nb(r.surfToiture, 1) + ' m²' : ''), 14, y0 + 11);
-        doc.setTextColor(20);
-      }
       doc.autoTable({
-        startY: y0 + (r.surfFacades != null ? 15 : 9),
+        startY: y0 + 10,
         head: [['N°', 'Type', 'Longueur', 'Orientation', 'Hauteur', 'Surface façade', 'Mitoyen']],
         body: r.murs.map(m => [m.numero, TYPES[m.type], nb(m.longueur) + ' m',
-          m.orientation.huit + ' (' + m.orientation.degres + '°)', hTexte(m),
+          m.orientation.quatre + ' (' + m.orientation.degres + '°)', hTexte(m),
           m.surfFacade != null ? nb(m.surfFacade, 1) + ' m²' : '-', m.surfMitoyen > 0.05 ? nb(m.surfMitoyen, 1) + ' m²' : '-']),
         styles: { fontSize: 9, cellPadding: 1.8 },
         headStyles: { fillColor: [15, 23, 42] },
@@ -263,7 +257,7 @@ const EXPORT = (() => {
         let yo = y + 14;
         if (yo > 250) { doc.addPage(); yo = 20; }
         doc.setFontSize(11); doc.setTextColor(20);
-        doc.text('Façades par orientation', 14, yo);
+        doc.text('Murs extérieurs par orientation', 14, yo);
         tableOrient(doc, gO, yo + 3, true);
       }
       if (r.toiture && r.toiture.pans.length && !r.toiture.terrasse) {
@@ -275,7 +269,7 @@ const EXPORT = (() => {
         doc.autoTable({
           startY: y2 + 3,
           head: [['Pan', 'Orientation', 'Pente', 'Au sol', 'Surface réelle']],
-          body: pans.map(p => [p.lettre, p.orientation ? p.orientation.huit + ' (' + p.orientation.degres + '°)' : 'Plat',
+          body: pans.map(p => [p.lettre, p.orientation ? p.orientation.quatre + ' (' + p.orientation.degres + '°)' : 'Plat',
             Math.round(p.pente) + '°', nb(p.sol, 1) + ' m²', nb(p.reelle, 1) + ' m²']),
           styles: { fontSize: 9, cellPadding: 1.8 },
           headStyles: { fillColor: [15, 23, 42] },
@@ -310,12 +304,12 @@ const EXPORT = (() => {
       const gT = MESURE.parOrientation(tousMurs);
       if (gT.length) {
         doc.addPage();
-        doc.setFontSize(16); doc.setTextColor(20); doc.text('Synthèse par orientation', 14, 16);
+        doc.setFontSize(16); doc.setTextColor(20); doc.text('Murs extérieurs par orientation (tous les bâtiments)', 14, 16);
         doc.setFontSize(9); doc.setTextColor(90);
         doc.text(doc.splitTextToSize('Tous les bâtiments : ' + liste.map(x => x.bat.nom).join(', '), 182), 14, 23);
         tableOrient(doc, gT, 30, false);
         doc.setFontSize(7.5); doc.setTextColor(110);
-        doc.text(doc.splitTextToSize('Façades et murs sur cour. Pour un mur mitoyen dont le voisin est plus bas, seule la partie au-dessus du voisin est comptée (surface seulement).', 182), 14, doc.lastAutoTable.finalY + 5);
+        doc.text(doc.splitTextToSize('Murs extérieurs = façades sur rue et sur cour. Pour un mur mitoyen dont le voisin est plus bas, seule la partie au-dessus du voisin est comptée (surface seulement).', 182), 14, doc.lastAutoTable.finalY + 5);
       }
     }
     doc.save('metres-facades_' + horodatage() + '.pdf');

@@ -161,73 +161,76 @@ const VUE3D = (() => {
       }
     }
     const del = d3.Delaunay.from(pts2);
-    const pos = [], cols = [];
-    // couleur de chaque triangle : celle du pan auquel appartient la cellule LiDAR la plus proche
-    const pans = r.toiture ? r.toiture.pans : [];
+    /* Toit d'une seule couleur ; chaque triangle garde le pan auquel il appartient
+       pour l'allumer au survol de la souris. Arêtes tracées là où deux pans se rencontrent. */
+    const pans = hT ? [] : (r.toiture ? r.toiture.pans : []);
     const pasP = r.toiture ? r.toiture.pas : 0.5;
     const carteP = new Map();
-    if (hT) pans.length = 0; // la terrasse est dessinée d'une seule couleur
-    pans.forEach(p => { const c = new THREE.Color(p.couleur).lerp(new THREE.Color(0xffffff), 0.25); p.cellules.forEach(q => carteP.set(Math.floor(q[0] / pasP) + "," + Math.floor(q[1] / pasP), c)); });
-    const gris = new THREE.Color(0xb8c0cc);
-    const contremarche = new THREE.Color(0x9aa0a8);
-    const couleursPan = new Map(pans.map(p => [p, new THREE.Color(p.couleur).lerp(new THREE.Color(0xffffff), 0.25)]));
-    const couleurEn = (x, y) => {
+    pans.forEach(p => p.cellules.forEach(q => carteP.set(Math.floor(q[0] / pasP) + ',' + Math.floor(q[1] / pasP), p)));
+    const panEn = (x, y) => {
+      if (enPlans) return panPres(x, y, 4);
       const i = Math.floor(x / pasP), j = Math.floor(y / pasP);
       for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-        const c = carteP.get((i + di) + ',' + (j + dj)); if (c) return c;
+        const p = carteP.get((i + di) + ',' + (j + dj)); if (p) return p;
       }
-      return gris;
+      return null;
     };
-    for (let i = 0; i < del.triangles.length; i += 3) {
-      const A = del.triangles[i], B = del.triangles[i + 1], C = del.triangles[i + 2];
+    const C_TOIT = new THREE.Color(hT ? 0xb9bec6 : 0x9ca3ad), C_MARCHE = new THREE.Color(0x868d97);
+    const cleTerrasse = { genre: 'terrasse' }, cleToit = { genre: 'toit' };
+    const pos = [], cols = [], clesToit = [];
+    const nT = del.triangles.length / 3, panDeTri = new Int32Array(nT).fill(-9); // -9 hors du bâtiment, -1 sans pan
+    for (let t = 0; t < nT; t++) {
+      const A = del.triangles[3 * t], B = del.triangles[3 * t + 1], C = del.triangles[3 * t + 2];
       const cx = (pts2[A][0] + pts2[B][0] + pts2[C][0]) / 3, cy = (pts2[A][1] + pts2[B][1] + pts2[C][1]) / 3;
       if (!M.dansPolygone([cx, cy], rings)) continue;
-      let ct = couleurEn(cx, cy);
-      if (enPlans) {
-        const hs = [hauts[A], hauts[B], hauts[C]];
-        const pp = panPres(cx, cy, 4);
-        if (Math.max(...hs) - Math.min(...hs) > 0.6) ct = contremarche; // marche entre deux niveaux de toit
-        else if (pp && couleursPan.has(pp)) ct = couleursPan.get(pp);
-      }
+      let p = hT ? null : panEn(cx, cy), marche = false;
+      if (enPlans) { const hs = [hauts[A], hauts[B], hauts[C]]; if (Math.max(...hs) - Math.min(...hs) > 0.6) { marche = true; p = null; } }
+      panDeTri[t] = p ? pans.indexOf(p) : -1;
+      clesToit.push(marche ? null : hT ? cleTerrasse : (p || cleToit));
+      const ct = marche ? C_MARCHE : C_TOIT;
       for (const k of [A, C, B]) { const v = loc(pts2[k], hauts[k]); pos.push(v.x, v.y, v.z); cols.push(ct.r, ct.g, ct.b); }
     }
     const geoToit = new THREE.BufferGeometry();
     geoToit.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geoToit.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     geoToit.computeVertexNormals();
-    groupe.add(new THREE.Mesh(geoToit, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-    // lettres des pans
-    if (!hT) pans.filter(p => !enPlans || (p.solMesure || p.sol) >= 4).forEach(p => {
-      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
-      const cx = cv.getContext('2d');
-      cx.fillStyle = '#1e2227'; cx.beginPath(); cx.roundRect(6, 10, 52, 44, 5); cx.fill();
-      cx.lineWidth = 4; cx.strokeStyle = p.couleur; cx.stroke();
-      cx.fillStyle = '#ffffff'; cx.font = '600 26px ui-monospace, Menlo, monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-      cx.fillText(p.lettre, 32, 34);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, sizeAttenuation: false }));
-      const z = enPlans ? aplanir(p.centre[0], p.centre[1], M.hauteurEn(g, p.centre[0], p.centre[1])) : M.hauteurEn(g, p.centre[0], p.centre[1]);
-      sp.position.copy(loc(p.centre, (Number.isNaN(z) ? p.hauteur : z) + 0.6));
-      sp.scale.set(0.04, 0.04, 1); sp.renderOrder = 11;
-      groupe.add(sp);
-    });
+    const meshToit = new THREE.Mesh(geoToit, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    meshToit.userData = { cles: clesToit, base: Float32Array.from(cols) };
+    groupe.add(meshToit);
+    const aretes = [];
+    for (let e = 0; e < del.halfedges.length; e++) {
+      const o = del.halfedges[e]; if (o < e) continue; // bord extérieur ou arête déjà vue
+      const k1 = panDeTri[Math.floor(e / 3)], k2 = panDeTri[Math.floor(o / 3)];
+      if (k1 === -9 || k2 === -9 || k1 === k2) continue;
+      const a1 = del.triangles[e], a2 = del.triangles[e % 3 === 2 ? e - 2 : e + 1];
+      const v1 = loc(pts2[a1], hauts[a1] + 0.04), v2 = loc(pts2[a2], hauts[a2] + 0.04);
+      aretes.push(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+    }
+    if (aretes.length) {
+      const ga = new THREE.BufferGeometry();
+      ga.setAttribute('position', new THREE.Float32BufferAttribute(aretes, 3));
+      groupe.add(new THREE.LineSegments(ga, new THREE.LineBasicMaterial({ color: 0x4b525c })));
+    }
 
-    /* ----- Murs : bandes verticales du sol au toit ----- */
-    const parType = {};
+    /* ----- Murs : bandes verticales du sol au toit, d'une seule couleur (couleur du type au survol) ----- */
+    const posM = [], colM = [], clesMur = [];
+    const C_MUR = new THREE.Color(0xe6e1d8);
     bords.forEach(b => {
       for (let i = 0; i < b.length; i++) {
         const q1 = b[i], q2 = b[(i + 1) % b.length];
-        const t = q1.mur.type, arr = parType[t] || (parType[t] = []);
         const a0 = loc(q1.p, 0), a1 = loc(q1.p, q1.h), b0 = loc(q2.p, 0), b1 = loc(q2.p, q2.h);
-        arr.push(a0.x, a0.y, a0.z, b0.x, b0.y, b0.z, b1.x, b1.y, b1.z, a0.x, a0.y, a0.z, b1.x, b1.y, b1.z, a1.x, a1.y, a1.z);
+        posM.push(a0.x, a0.y, a0.z, b0.x, b0.y, b0.z, b1.x, b1.y, b1.z, a0.x, a0.y, a0.z, b1.x, b1.y, b1.z, a1.x, a1.y, a1.z);
+        for (let k = 0; k < 6; k++) colM.push(C_MUR.r, C_MUR.g, C_MUR.b);
+        clesMur.push(q1.mur, q1.mur);
       }
     });
-    for (const t in parType) {
-      const gm = new THREE.BufferGeometry();
-      gm.setAttribute('position', new THREE.Float32BufferAttribute(parType[t], 3));
-      gm.computeVertexNormals();
-      const c = new THREE.Color(COULEURS[t]).lerp(new THREE.Color(0xffffff), 0.35);
-      groupe.add(new THREE.Mesh(gm, new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide })));
-    }
+    const gm = new THREE.BufferGeometry();
+    gm.setAttribute('position', new THREE.Float32BufferAttribute(posM, 3));
+    gm.setAttribute('color', new THREE.Float32BufferAttribute(colM, 3));
+    gm.computeVertexNormals();
+    const meshMurs = new THREE.Mesh(gm, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    meshMurs.userData = { cles: clesMur, base: Float32Array.from(colM) };
+    groupe.add(meshMurs);
 
     /* ----- Arêtes : haut des murs et angles ----- */
     const traits = [];
@@ -242,7 +245,7 @@ const VUE3D = (() => {
     }));
     const geoTraits = new THREE.BufferGeometry();
     geoTraits.setAttribute('position', new THREE.Float32BufferAttribute(traits, 3));
-    groupe.add(new THREE.LineSegments(geoTraits, new THREE.LineBasicMaterial({ color: 0x0f172a })));
+    groupe.add(new THREE.LineSegments(geoTraits, new THREE.LineBasicMaterial({ color: 0x5b6470 })));
 
     /* ----- Niveaux saisis : un trait tous les HSPM, et la hauteur HSPM x niveaux en rouge ----- */
     const pasN = hspm > 0 ? hspm : (niveaux > 1 ? hRepli / niveaux : 0);
@@ -269,23 +272,6 @@ const VUE3D = (() => {
       ajout(dessus, 0xdc2626);
     }
 
-    /* ----- Numéros des murs ----- */
-    r.anneaux.forEach((an, ia) => an.murs.forEach(m => {
-      const pm = bords[ia].filter(q => q.mur === m), h = pm.length ? Math.max(...pm.map(q => q.h)) : (m.hauteur ? m.hauteur.haut : hRepli);
-      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
-      const cx = cv.getContext('2d');
-      cx.fillStyle = COULEURS[m.type]; cx.beginPath(); cx.roundRect(4, 10, 56, 44, 5); cx.fill();
-      cx.lineWidth = 3; cx.strokeStyle = '#1e2227'; cx.stroke();
-      cx.fillStyle = '#fff'; cx.font = '600 28px ui-monospace, Menlo, monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-      cx.fillText(String(m.numero), 32, 34);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, sizeAttenuation: false }));
-      const p = M.add(m.milieu, M.mul(m.n, 0.8));
-      sp.position.copy(loc(p, h + 1.2));
-      sp.scale.set(0.045, 0.045, 1);
-      sp.renderOrder = 10;
-      groupe.add(sp);
-    }));
-
     /* ----- Nom du bâtiment (vue de plusieurs bâtiments) ----- */
     if (avecNom) {
       const cv = document.createElement('canvas'); cv.width = 512; cv.height = 64;
@@ -308,7 +294,20 @@ const VUE3D = (() => {
       if (i > 0 && b[i - 1].mur === q.mur) return;
       cles.push(loc(q.p, 0), loc(q.p, q.h));
     }));
-    return { groupe, hMax: hT || (r.toit ? r.toit.max : hRepli), cles, toit: hT ? 'terrasse' : enPlans ? 'plans' : pansT.length ? 'brut' : null };
+    // textes affichés au survol
+    const f = (v, d = 2) => v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const NOMS = { facade: 'Façade sur rue', cour: 'Façade sur cour', mitoyen: 'Mitoyen', coupe: 'Coupe' };
+    const pre = avecNom ? bat.nom + ' · ' : '';
+    const info = k => {
+      if (k === cleTerrasse || k === cleToit) return { titre: pre + (k === cleTerrasse ? 'Toiture-terrasse' : 'Toiture'), ligne: r.surfToiture ? f(r.surfToiture, 1) + ' m²' : '' };
+      if (k.lettre) return { titre: pre + 'Pan ' + k.lettre + ' · ' + (k.orientation ? k.orientation.quatre : 'plat') + ' · pente ' + Math.round(k.pente) + '°', ligne: f(k.reelle, 1) + ' m² réels (' + f(k.sol, 1) + ' m² au sol)' };
+      return { titre: pre + 'Mur ' + k.numero + ' · ' + NOMS[k.type] + ' · ' + k.orientation.quatre,
+        ligne: f(k.longueur) + ' m' + (k.surfFacade != null && k.type !== 'coupe' ? ' · ' + f(k.surfFacade, 1) + ' m²' : '') + (k.surfMitoyen > 0.05 ? ' (+ ' + f(k.surfMitoyen, 1) + ' m² mitoyen)' : '') };
+    };
+    const couleurSurvol = k => k.numero != null ? new THREE.Color(COULEURS[k.type]).lerp(new THREE.Color(0xffffff), 0.3) : new THREE.Color(0xf5a524);
+    meshToit.userData.info = meshMurs.userData.info = info;
+    meshToit.userData.couleur = meshMurs.userData.couleur = couleurSurvol;
+    return { groupe, survolables: [meshToit, meshMurs], hMax: hT || (r.toit ? r.toit.max : hRepli), cles, toit: hT ? 'terrasse' : enPlans ? 'plans' : pansT.length ? 'brut' : null };
   }
 
   /* Sol en photo aérienne IGN sur le rectangle (Lambert 93). */
@@ -402,18 +401,19 @@ const VUE3D = (() => {
     items.forEach(it => it.r.anneaux[0].sommets.forEach(p => { X1 = Math.min(X1, p[0]); X2 = Math.max(X2, p[0]); Y1 = Math.min(Y1, p[1]); Y2 = Math.max(Y2, p[1]); }));
     const ox = (X1 + X2) / 2, oy = (Y1 + Y2) / 2, taille = Math.max(X2 - X1, Y2 - Y1);
     let hMax = 0;
-    const cles = [], cibles = [];
+    const cles = [], cibles = [], survolables = [];
     for (const it of items) {
       const c = construire(it.bat, it.r, it.grille, COULEURS, it.hspm, it.niveaux, ox, oy, items.length > 1);
       sc.add(c.groupe); cles.push(...c.cles); hMax = Math.max(hMax, c.hMax); it.toit = c.toit;
       c.groupe.children.forEach(m => { if (m.isMesh) cibles.push(m); });
+      survolables.push(...c.survolables);
     }
     const note = document.querySelector('#vue3d .aide3d');
     if (note) {
       const bruts = items.filter(it => it.toit === 'brut');
       note.textContent = bruts.length
         ? (items.length > 1 ? bruts.map(it => it.bat.nom).join(', ') + ' : ' : '') + 'toit trop complexe, affiché tel que relevé par le LiDAR'
-        : items.some(it => it.toit === 'plans') ? 'Toit dessiné pan par pan (plans ajustés au LiDAR)' : '';
+        : 'Survolez un mur ou un pan de toit pour voir ses mesures';
     }
     const marge = Math.max(15, taille * 0.6);
     const sol = construireSol(X1 - marge, Y1 - marge, X2 + marge, Y2 + marge, ox, oy);
@@ -589,7 +589,35 @@ const VUE3D = (() => {
     let bas = null;
     const el = renderer.domElement;
     el.addEventListener('pointerdown', e => { bas = { x: e.clientX, y: e.clientY }; });
-    el.addEventListener('pointermove', e => { if (mode && !e.buttons) { survol = viser(e); redessiner(); } });
+    /* Survol (hors mesure) : le mur ou le pan sous la souris prend sa couleur et ses mesures s'affichent */
+    const bulle = document.createElement('div'); bulle.className = 'bulle3d'; bulle.hidden = true; conteneur.appendChild(bulle);
+    let allume = null; // { mesh, cle }
+    const peindre = (mesh, cle, on) => {
+      const col = mesh.geometry.attributes.color, base = mesh.userData.base, cs = mesh.userData.cles, c = on ? mesh.userData.couleur(cle) : null;
+      for (let t = 0; t < cs.length; t++) {
+        if (cs[t] !== cle) continue;
+        for (let v = 0; v < 3; v++) { const i = (3 * t + v) * 3; if (on) { col.array[i] = c.r; col.array[i + 1] = c.g; col.array[i + 2] = c.b; } else { col.array[i] = base[i]; col.array[i + 1] = base[i + 1]; col.array[i + 2] = base[i + 2]; } }
+      }
+      col.needsUpdate = true;
+    };
+    const eteindre = () => { if (allume) peindre(allume.mesh, allume.cle, false); allume = null; bulle.hidden = true; };
+    const survoler = e => {
+      const rect = el.getBoundingClientRect();
+      souris.set((e.clientX - rect.left) / rect.width * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      ray.setFromCamera(souris, cam);
+      const hit = ray.intersectObjects(cibles, false)[0];
+      const cle = hit && survolables.includes(hit.object) ? hit.object.userData.cles[hit.faceIndex] : null;
+      if (!cle) { eteindre(); return; }
+      if (!allume || allume.cle !== cle) { eteindre(); allume = { mesh: hit.object, cle }; peindre(hit.object, cle, true); }
+      const t = hit.object.userData.info(cle);
+      bulle.innerHTML = '<b></b><span></span>'; bulle.firstChild.textContent = t.titre; bulle.lastChild.textContent = t.ligne;
+      bulle.hidden = false; bulle.style.left = (e.clientX - rect.left + 14) + 'px'; bulle.style.top = (e.clientY - rect.top + 14) + 'px';
+    };
+    el.addEventListener('pointermove', e => {
+      if (mode && !e.buttons) { eteindre(); survol = viser(e); redessiner(); return; }
+      if (!mode && !e.buttons) survoler(e); else eteindre();
+    });
+    el.addEventListener('pointerleave', eteindre);
     el.addEventListener('pointerup', e => {
       if (!mode || e.button !== 0 || !bas || Math.hypot(e.clientX - bas.x, e.clientY - bas.y) > 4) return;
       const v = viser(e); if (!v) return;
@@ -601,7 +629,7 @@ const VUE3D = (() => {
     });
     el.addEventListener('dblclick', () => { if (mode === 'surface') terminer(); });
     const clavier = e => {
-      if (!mode || e.target.matches('input')) return;
+      if (!mode || (e.target.matches && e.target.matches('input'))) return;
       if (e.key === 'Escape') demarrer(null);
       else if (e.key === 'Enter') terminer();
       else if (e.key === 'Backspace') { e.preventDefault(); pts.pop(); redessiner(); }
@@ -627,7 +655,7 @@ const VUE3D = (() => {
       renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
     };
     window.addEventListener('resize', redim);
-    scene = { renderer, redim, sc, grpVoisins, arreter: () => { cancelAnimationFrame(anim); document.removeEventListener('keydown', clavier); etiquettes.forEach(t => t.el.remove()); cube.remove(); resultat(''); } };
+    scene = { renderer, redim, sc, grpVoisins, arreter: () => { cancelAnimationFrame(anim); document.removeEventListener('keydown', clavier); etiquettes.forEach(t => t.el.remove()); cube.remove(); bulle.remove(); resultat(''); } };
   }
 
   function fermer() {

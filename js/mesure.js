@@ -682,24 +682,26 @@ const MESURE = (() => {
     return { x1: c.x1, y1: c.y1, x2: c.x2, y2: c.y2, res: c.res, w: c.w, h: c.h, data };
   }
 
-  /* Façades regroupées par orientation (8 directions), pour le DPE.
-     Murs comptés : façades et murs sur cour. Pour un mitoyen dont le voisin est plus bas, seule la partie
-     au-dessus du voisin est comptée (surface, pas longueur), marquée « (haut) ». Accepte les murs de plusieurs bâtiments. */
-  const ORDRE_8 = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  /* Murs extérieurs regroupés par orientation (Nord, Sud, Est, Ouest, comme la méthode 3CL du DPE).
+     Murs comptés : façades sur rue et sur cour. Pour un mitoyen dont le voisin est plus bas, seule la partie
+     au-dessus du voisin est comptée (surface, pas longueur), marquée « (haut) ». Accepte les murs de plusieurs bâtiments.
+     details : chaque mur avec sa longueur et sa surface. */
+  const ORDRE_4 = ['Nord', 'Sud', 'Est', 'Ouest'];
   function parOrientation(murs) {
-    const g = new Map(ORDRE_8.map(o => [o, { orientation: o, murs: [], longueur: 0, surface: 0, sansH: 0 }]));
+    const g = new Map(ORDRE_4.map(o => [o, { orientation: o, murs: [], details: [], longueur: 0, surface: 0, sansH: 0 }]));
     for (const m of murs) {
       if (m.type === 'coupe') continue;
-      const e = g.get(m.orientation.huit);
-      if (m.type === 'mitoyen') { // seule la partie au-dessus d'un voisin plus bas est une façade
-        if (m.surfFacade > 0.05) { e.murs.push((m.etiquette || String(m.numero)) + ' (haut)'); e.surface += m.surfFacade; }
+      const e = g.get(m.orientation.quatre), nom = m.etiquette || String(m.numero);
+      if (m.type === 'mitoyen') {
+        if (m.surfFacade > 0.05) { e.murs.push(nom + ' (haut)'); e.details.push({ nom, numero: m.numero, type: m.type, haut: true, longueur: null, surface: m.surfFacade }); e.surface += m.surfFacade; }
         continue;
       }
-      e.murs.push(m.etiquette || String(m.numero));
+      e.murs.push(nom);
+      e.details.push({ nom, numero: m.numero, type: m.type, longueur: m.longueur, surface: m.surfFacade });
       e.longueur += m.longueur;
       if (m.surfFacade != null) e.surface += m.surfFacade; else e.sansH++;
     }
-    return ORDRE_8.map(o => g.get(o)).filter(e => e.murs.length);
+    return ORDRE_4.map(o => g.get(o)).filter(e => e.murs.length);
   }
 
   return {

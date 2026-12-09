@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Métrés des façades</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="style.css?v=51">
+  <link rel="stylesheet" href="style.css?v=60">
 </head>
 <body class="sombre">
   <header class="barre-outils">
@@ -24,8 +24,9 @@
     <button id="btn-excel" class="texte-btn">Excel</button>
     <button id="btn-pdf" class="texte-btn">PDF</button>
     <span class="sep"></span>
-    <div class="bascule" title="Présentation du plan"><button id="mode-ign" class="texte-btn">Carte IGN</button><button id="mode-pro" class="texte-btn">Pro</button></div>
+    <div class="bascule" title="Fond de plan"><button id="mode-plan" class="texte-btn">Plan IGN</button><button id="mode-photo" class="texte-btn">Photo</button><button id="mode-pro" class="texte-btn">Pro</button></div>
     <button id="btn-vider" class="ico-btn" title="Effacer tous les bâtiments"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg></button>
+    <button id="btn-aide" class="aide-btn" title="Aide : comment utiliser le site">?</button>
   </header>
   <main>
     <div class="zone-carte">
@@ -33,7 +34,7 @@
       <div id="vue3d" hidden>
         <div class="barre3d">
           <b id="titre3d">Vue 3D</b>
-          <label class="saisie3d">HSPM <input id="hspm3d" type="number" min="1" max="10" step="0.01" placeholder="2,50"> m</label>
+          <label class="saisie3d">HSPM <input id="hspm3d" type="text" inputmode="decimal" placeholder="2,50"> m</label>
           <label class="saisie3d">× Niveaux <input id="niveaux3d" type="number" min="1" max="60" step="1" placeholder="—"></label>
           <span class="aide3d">Molette : zoomer</span>
           <button id="fermer3d" class="texte-btn">Fermer</button>
@@ -62,14 +63,111 @@
       <section id="detail" hidden></section>
     </aside>
   </main>
+
+  <div id="aide" hidden>
+    <div class="aide-boite" role="dialog" aria-labelledby="aide-titre">
+      <div class="aide-tete"><b id="aide-titre">Comment utiliser l’outil</b><button id="aide-fermer" class="texte-btn">Fermer</button></div>
+      <nav id="aide-nav">
+        <a href="#a-demarrer">Démarrer</a><a href="#a-plan">Fonds de plan</a><a href="#a-outils">Outils</a><a href="#a-panneau">Résultats</a>
+        <a href="#a-hauteur">Hauteur</a><a href="#a-murs">Murs</a><a href="#a-3d">Vue 3D</a><a href="#a-export">Exports</a><a href="#a-clavier">Raccourcis</a><a href="#a-donnees">D’où viennent les chiffres</a>
+      </nav>
+      <div class="aide-corps">
+        <section id="a-demarrer"><h3>Démarrer en 4 étapes</h3>
+          <ol>
+            <li><b>Cherchez l’adresse</b> dans la barre en haut à gauche, puis choisissez-la dans la liste.</li>
+            <li><b>Cliquez sur le toit</b> du bâtiment. L’outil lit son contour dans le cadastre et ses hauteurs dans le relevé laser de l’IGN (LiDAR).</li>
+            <li><b>Saisissez la hauteur sous plafond (HSPM) et le nombre de niveaux</b> dans le panneau de droite : les surfaces de murs se calculent.</li>
+            <li><b>Exportez</b> en Excel ou en PDF.</li>
+          </ol>
+          <p>Les bâtiments relevés restent enregistrés dans votre navigateur, même après fermeture. Ils ne sont envoyés nulle part.</p>
+        </section>
+        <section id="a-plan"><h3>Fonds de plan</h3>
+          <ul>
+            <li><b>Plan IGN</b> (par défaut) : le plan cadastral, comme sur cartes.gouv.fr. Bâtiments en beige, parcelles en violet avec leur numéro.</li>
+            <li><b>Photo</b> : la vue aérienne de l’IGN, avec les limites de parcelles en orange.</li>
+            <li><b>Pro</b> : un plan sombre façon logiciel de dessin (DAO), sans photo, pour lire les cotes.</li>
+            <li>En bas à droite, <b>Cotes</b> affiche ou cache les longueurs des murs, <b>Cadastre</b> affiche ou cache les parcelles.</li>
+          </ul>
+          <h4>Couleurs des murs</h4>
+          <ul class="legende-aide">
+            <li><i class="l-facade"></i><b>Façade sur rue</b> : mur extérieur côté rue.</li>
+            <li><i class="l-cour"></i><b>Façade sur cour</b> : mur extérieur côté cour intérieure.</li>
+            <li><i class="l-mitoyen"></i><b>Mitoyen</b> : mur collé à un bâtiment voisin (non compté dans les murs extérieurs).</li>
+            <li><i class="l-coupe"></i><b>Coupe</b> : trait que vous avez tracé pour couper un bâtiment en deux.</li>
+          </ul>
+        </section>
+        <section id="a-outils"><h3>La barre d’outils</h3>
+          <ul class="outils-aide">
+            <li><b>Flèche (sélection)</b> : cliquez sur un toit pour le mesurer, ou sur un bâtiment déjà relevé pour le rouvrir. <b>Maj + clic</b> : en sélectionner plusieurs, pour voir leurs totaux et une 3D commune.</li>
+            <li><b>Règle (distance, touche D)</b> : cliquez des points sur la carte, double-clic ou Entrée pour finir. Les points s’accrochent aux angles et aux murs.</li>
+            <li><b>Polygone (surface, touche S)</b> : cliquez les angles d’une surface, double-clic ou Entrée pour finir. La mesure est enregistrée avec le bâtiment.</li>
+            <li><b>Ciseaux (couper)</b> : coupez le bâtiment sélectionné en deux parties, par exemple deux immeubles sur une même parcelle. Cliquez deux points de part et d’autre. « Annuler la coupe » remet le bâtiment d’origine.</li>
+            <li><b>Cube (3D)</b> : ouvre le bâtiment sélectionné en 3D.</li>
+            <li><b>Excel / PDF</b> : exportent tous les bâtiments de la liste.</li>
+            <li><b>Corbeille</b> : efface tous les bâtiments relevés (une confirmation est demandée).</li>
+            <li><b>?</b> : ouvre ce guide.</li>
+          </ul>
+        </section>
+        <section id="a-panneau"><h3>Le panneau des résultats</h3>
+          <ul>
+            <li>En haut, la <b>liste des bâtiments</b> relevés. Cliquez sur un nom pour l’ouvrir. Le nom et l’adresse se modifient en cliquant dessus.</li>
+            <li>Les <b>trois chiffres principaux</b> : surface des murs extérieurs (rue et cour), surface des mitoyens, surface réelle de la toiture.</li>
+            <li><b>Murs extérieurs par orientation</b> : Nord, Sud, Est, Ouest, comme dans la méthode du DPE, avec chaque mur, sa longueur et sa surface. Survolez une ligne pour voir le mur sur la carte. Une étoile * signale un mur encore sans hauteur.</li>
+            <li><b>Détails</b> (replié) : emprise au sol, périmètre, hauteur maximale relevée, contrôle LiDAR et hauteur de référence de l’IGN.</li>
+            <li><b>Mesures manuelles</b> : vos mesures de distance et de surface, que vous pouvez renommer ou supprimer.</li>
+          </ul>
+        </section>
+        <section id="a-hauteur"><h3>Hauteur et surfaces</h3>
+          <p>Surface d’un mur = <b>HSPM × nombre de niveaux × longueur</b>. Le nombre de niveaux est proposé d’après l’IGN quand il est connu.</p>
+          <p>Tant que la HSPM n’est pas saisie, l’outil utilise la hauteur du laser (dessus du toit), plus haute que la réalité : saisissez-la pour des surfaces justes.</p>
+        </section>
+        <section id="a-murs"><h3>Corriger un mur</h3>
+          <p>Cliquez sur un mur (sa ligne dans « Tous les murs », ou son étiquette sur la carte) pour changer son <b>type</b> (façade, cour, mitoyen), sa <b>HSPM</b> ou son <b>nombre de niveaux</b>. « Réinitialiser » revient aux valeurs automatiques.</p>
+          <p>Un mur collé à un voisin <b>nettement plus bas</b> est compté en façade pour sa partie au-dessus du voisin ; la partie contre le voisin reste en mitoyen.</p>
+          <p>« Rattacher les petits murs » fusionne les décrochés de moins de 30 cm avec leurs voisins, pour une liste plus lisible.</p>
+        </section>
+        <section id="a-3d"><h3>La vue 3D</h3>
+          <ul>
+            <li><b>Survolez un mur ou un pan de toit</b> : il change de couleur et ses mesures s’affichent (longueur, surface, orientation, pente).</li>
+            <li><b>Orbite</b> (clic gauche) pour tourner, <b>Déplacer</b> pour faire glisser la vue, <b>molette</b> pour zoomer, <b>Cadrer</b> pour revenir à la vue de départ.</li>
+            <li><b>Cube en haut à droite</b> : cliquez sur Dessus, Nord, Sud, Est ou Ouest pour regarder le bâtiment de ce côté. La petite maison ramène à la vue de départ.</li>
+            <li><b>Distance / hauteur</b> : cliquez deux points (par exemple le pied et le haut d’un mur). <b>Surface</b> : cliquez les angles d’une façade ou d’un pan, double-clic pour finir.</li>
+            <li><b>Voisins</b> : affiche ou cache les bâtiments autour, en gris, pour se situer (ils ne sont pas mesurés).</li>
+            <li>En haut, HSPM et niveaux se modifient aussi depuis la 3D : des traits blancs marquent chaque niveau.</li>
+            <li>Le toit est dessiné pan par pan à partir du laser. Les cheminées et petits éléments sont gommés. Si le toit est trop complexe, il est affiché tel que relevé, et c’est indiqué en haut de la vue.</li>
+          </ul>
+        </section>
+        <section id="a-export"><h3>Exports</h3>
+          <ul>
+            <li><b>Excel</b> : une feuille par bâtiment (murs, orientations, toiture, mesures manuelles) et une feuille de synthèse.</li>
+            <li><b>PDF</b> : une page par bâtiment avec le plan coté et les tableaux, puis une synthèse par orientation s’il y a plusieurs bâtiments.</li>
+          </ul>
+        </section>
+        <section id="a-clavier"><h3>Raccourcis clavier</h3>
+          <ul class="clavier">
+            <li><kbd>D</kbd> mesurer une distance</li><li><kbd>S</kbd> mesurer une surface</li>
+            <li><kbd>Entrée</kbd> ou double-clic : terminer une mesure</li><li><kbd>Retour arrière</kbd> enlever le dernier point</li>
+            <li><kbd>Échap</kbd> annuler l’outil en cours, fermer ce guide</li><li><kbd>Maj</kbd> + clic : sélection multiple</li>
+          </ul>
+        </section>
+        <section id="a-donnees"><h3>D’où viennent les chiffres</h3>
+          <ul>
+            <li><b>Longueurs</b> : contour du bâtiment dans le plan cadastral (tracé au nu extérieur des murs). Sans cadastre, le contour de l’IGN (BD TOPO) est utilisé et sa précision est indiquée.</li>
+            <li><b>Hauteurs et toiture</b> : relevé laser aérien de l’IGN (<b>LiDAR HD</b>), un point tous les 50 cm. Pas encore disponible partout en France : c’est indiqué quand il manque.</li>
+            <li><b>Mitoyens</b> : murs que le cadastre colle à un bâtiment voisin. La hauteur du voisin est lue dans le laser.</li>
+            <li><b>Orientation</b> : direction vers laquelle le mur regarde, arrondie à Nord, Sud, Est ou Ouest.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
   <footer class="barre-etat">
     <span id="coord">X —  Y —</span>
     <span id="echelle">1:—</span>
     <span class="legende-etat">
-      <span><i class="l-facade"></i>Façade</span><span><i class="l-cour"></i>Cour</span><span><i class="l-mitoyen"></i>Mitoyen</span><span><i class="l-coupe"></i>Coupe</span>
+      <span><i class="l-facade"></i>Façade sur rue</span><span><i class="l-cour"></i>Façade sur cour</span><span><i class="l-mitoyen"></i>Mitoyen</span><span><i class="l-coupe"></i>Coupe</span>
     </span>
     <span class="calques">
-      <label>Fond <select id="cal-fond"><option value="photo">Photo</option><option value="plan">Plan IGN</option><option value="aucun">Aucun</option></select></label>
       <label><input type="checkbox" id="cal-cotes" checked> Cotes</label>
       <label><input type="checkbox" id="cal-cadastre"> Cadastre</label>
     </span>
@@ -80,11 +178,11 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-  <script src="js/geo.js?v=51"></script>
-  <script src="js/mesure.js?v=51"></script>
-  <script src="js/coupe.js?v=51"></script>
-  <script src="js/export.js?v=51"></script>
-  <script src="js/vue3d.js?v=51"></script>
-  <script src="js/app.js?v=51"></script>
+  <script src="js/geo.js?v=60"></script>
+  <script src="js/mesure.js?v=60"></script>
+  <script src="js/coupe.js?v=60"></script>
+  <script src="js/export.js?v=60"></script>
+  <script src="js/vue3d.js?v=60"></script>
+  <script src="js/app.js?v=60"></script>
 </body>
 </html>

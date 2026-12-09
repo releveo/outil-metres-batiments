@@ -8,8 +8,11 @@
   const CLE = 'metres-batiments:v2';
   M.REG.distMitoyen = 0.3; // bâtiments du cadastre collés : bords communs
 
-  const TYPES = { facade: 'Façade', cour: 'Façade sur cour', mitoyen: 'Mitoyen', coupe: 'Coupe' };
-  const COULEURS = { facade: '#f97316', cour: '#06b6d4', mitoyen: '#8b5cf6', coupe: '#eab308' };
+  const TYPES = { facade: 'Façade sur rue', cour: 'Façade sur cour', mitoyen: 'Mitoyen', coupe: 'Coupe' };
+  // couleurs simples façon DPE : bleu = mur extérieur (foncé sur rue, clair sur cour), gris = mitoyen, rouge = coupe
+  const COULEURS = { facade: '#1d4ed8', cour: '#38bdf8', mitoyen: '#8a94a3', coupe: '#dc2626' };
+  const COULEURS_PRO = { facade: '#5b9bff', cour: '#7dd3fc', mitoyen: '#9aa4b2', coupe: '#f87171' }; // plus clairs sur le fond sombre
+  const SURVOL = '#f59e0b';
   const TIRET = t => t === 'mitoyen' || t === 'coupe';
   const COULEURS_PANS = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#84cc16', '#6366f1', '#f97316', '#0ea5e9', '#d946ef'];
   const lettre = i => i < 26 ? String.fromCharCode(65 + i) : 'P' + (i + 1);
@@ -78,20 +81,17 @@
     wmts('ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg', { detectRetina: true, maxNativeZoom: R ? 18 : 19, maxZoom: R ? 23 : 22 }),
     wmts('THR.ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg', { detectRetina: true, minZoom: 16, maxNativeZoom: R ? 20 : 21, maxZoom: R ? 23 : 22, errorTileUrl: VIDE })
   ]);
-  const plan = wmts('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png');
-  // parcelles IGN (Parcellaire Express), aspect d'origine de l'IGN
-  const cadastre = wmts('CADASTRALPARCELS.PARCELLAIRE_EXPRESS', 'image/png', { opacity: 0.9, pane: 'cadastre' });
+  // plan IGN pour se repérer de loin ; le cadastre prend le relais en zoomant
+  const planLoin = wmts('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png', { maxZoom: 16 });
+  // cadastre : style IGN « Parcellaire Express » sur la photo, style « PCI vecteur » (comme cartes.gouv.fr) sur le plan
+  const cadPhoto = wmts('CADASTRALPARCELS.PARCELLAIRE_EXPRESS', 'image/png', { opacity: 0.9, pane: 'cadastre' });
+  // plan cadastral redessiné par l'IGN à chaque zoom (service WMS vecteur) : traits et numéros nets même de très près
+  const cadPlan = L.tileLayer.wms('https://data.geopf.fr/wms-v/ows', { layers: 'CADASTRALPARCELS.PCI_VECTEUR', format: 'image/png', transparent: true,
+    version: '1.3.0', tileSize: 512, minZoom: 15, maxZoom: 22, pane: 'cadastre', attribution: '© IGN Géoplateforme' });
 
-  const carte = L.map('carte', { layers: [photo], maxZoom: 22 }).setView([46.6, 2.4], 6);
-  // calque des parcelles au-dessus de la photo
-  carte.createPane('cadastre'); carte.getPane('cadastre').style.zIndex = 250; 
+  const carte = L.map('carte', { maxZoom: 22 }).setView([46.6, 2.4], 6);
+  carte.createPane('cadastre'); carte.getPane('cadastre').style.zIndex = 250;
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(carte);
-  const fonds = { photo, plan, aucun: null };
-  $('#cal-fond').onchange = e => {
-    for (const k in fonds) if (fonds[k] && carte.hasLayer(fonds[k])) carte.removeLayer(fonds[k]);
-    if (fonds[e.target.value]) fonds[e.target.value].addTo(carte);
-  };
-  $('#cal-cadastre').onchange = e => { if (e.target.checked) cadastre.addTo(carte); else carte.removeLayer(cadastre); };
   $('#cal-cotes').onchange = () => dessiner();
   // coordonnées Lambert 93 sous la souris et échelle
   carte.on('mousemove', e => {
@@ -104,21 +104,37 @@
     $('#echelle').textContent = '1:' + Math.round(Math.round(e / pas) * pas).toLocaleString('fr-FR');
   };
   carte.on('zoomend moveend', majEchelle);
-  // présentation du plan : « Carte IGN » (claire, photo et parcelles) ou « Pro » (DAO sombre)
-  const appliquerMode = (m, init) => {
+
+  /* Fond de plan : « Plan IGN » (plan cadastral clair, par défaut), « Photo » (vue aérienne + parcelles),
+     « Pro » (DAO : fond sombre quadrillé, plan et parcelles en traits gris, sans photo). */
+  const MODES = ['plan', 'photo', 'pro'];
+  let modeCarte = localStorage.getItem('metres-mode');
+  if (!MODES.includes(modeCarte)) modeCarte = 'plan'; // anciennes valeurs (« ign ») : plan par défaut
+  const cadastreDuMode = () => modeCarte === 'photo' ? cadPhoto : cadPlan;
+  const appliquerMode = m => {
+    modeCarte = m;
+    [photo, planLoin, cadPhoto, cadPlan].forEach(c => { if (carte.hasLayer(c)) carte.removeLayer(c); });
+    if (m === 'photo') photo.addTo(carte); else planLoin.addTo(carte);
+    if ($('#cal-cadastre').checked) cadastreDuMode().addTo(carte);
     document.body.classList.toggle('clair', m !== 'pro');
     document.body.classList.toggle('sombre', m === 'pro');
-    document.body.classList.toggle('mode-ign', m !== 'pro');
-    $('#mode-ign').classList.toggle('actif', m !== 'pro');
-    $('#mode-pro').classList.toggle('actif', m === 'pro');
-    if (m !== 'pro' && !init) { $('#cal-cadastre').checked = true; cadastre.addTo(carte); $('#cal-fond').value = 'photo'; $('#cal-fond').onchange({ target: $('#cal-fond') }); }
+    MODES.forEach(k => { document.body.classList.toggle('mode-' + k, k === m); $('#mode-' + k).classList.toggle('actif', k === m); });
   };
-  const modeInitial = localStorage.getItem('metres-mode') || 'ign';
-  appliquerMode(modeInitial, true);
-  if (modeInitial !== 'pro') { $('#cal-cadastre').checked = true; cadastre.addTo(carte); }
+  $('#cal-cadastre').checked = true;
+  $('#cal-cadastre').onchange = e => { const c = cadastreDuMode(); if (e.target.checked) c.addTo(carte); else carte.removeLayer(c); };
+  appliquerMode(modeCarte);
   const changerMode = m => { localStorage.setItem('metres-mode', m); appliquerMode(m); dessiner(); };
-  $('#mode-ign').onclick = () => changerMode('ign');
-  $('#mode-pro').onclick = () => changerMode('pro');
+  MODES.forEach(k => { $('#mode-' + k).onclick = () => changerMode(k); });
+
+  /* Guide d'aide : bouton « ? », ouvert tout seul à la première visite */
+  const ouvrirAide = () => { $('#aide').hidden = false; localStorage.setItem('metres-aide-vue', '1'); };
+  const fermerAide = () => { $('#aide').hidden = true; };
+  $('#btn-aide').onclick = ouvrirAide;
+  $('#aide-fermer').onclick = fermerAide;
+  $('#aide').onclick = e => { if (e.target.id === 'aide') fermerAide(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#aide').hidden) fermerAide(); });
+  document.querySelectorAll('#aide-nav a').forEach(a => a.onclick = e => { e.preventDefault(); const c = $(a.getAttribute('href')); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  if (!localStorage.getItem('metres-aide-vue')) ouvrirAide();
 
   const calqueBat = L.layerGroup().addTo(carte);
   const calqueEtiq = L.layerGroup().addTo(carte);
@@ -443,20 +459,22 @@
       const r = calculer(bat);
       const actif = bat.id === selection || multi.has(bat.id);
       const principal = bat.id === selection;
+      const pro = modeCarte === 'pro', COUL = pro ? COULEURS_PRO : COULEURS;
       L.polygon(r.anneaux.map(a => a.sommets.map(versLatLng)), {
-        color: '#fff', weight: actif ? 1.5 : 0.5, interactive: false,
-        fillColor: '#fff', fillOpacity: actif ? 0.2 : 0.1
+        stroke: false, interactive: false,
+        fillColor: COUL.facade, fillOpacity: actif ? (pro ? 0.16 : 0.12) : 0.06
       }).addTo(calqueBat);
       for (const an of r.anneaux) {
         const N = an.sommets.length;
         for (const m of an.murs) {
           const pts = [an.sommets[m.index], an.sommets[(m.index + 1) % N]].map(versLatLng);
           const enSurvol = actif && survol === m.numero;
-          const ep = enSurvol ? 7 : (actif ? 4 : 2.5);
-          L.polyline(pts, { color: '#0f172a', weight: ep + 3, opacity: actif ? 0.55 : 0.35, interactive: false }).addTo(calqueBat);
+          // traits fins et réguliers : liseré clair discret pour rester lisible sur la photo
+          const ep = enSurvol ? 5 : (actif ? 3 : 2);
+          if (!pro) L.polyline(pts, { color: '#ffffff', weight: ep + 2, opacity: actif ? 0.85 : 0.6, interactive: false, lineCap: 'butt' }).addTo(calqueBat);
           L.polyline(pts, {
-            color: enSurvol ? '#ffffff' : COULEURS[m.type], weight: ep, interactive: false,
-            dashArray: TIRET(m.type) && !enSurvol ? '7 5' : null, opacity: actif ? 1 : 0.8
+            color: enSurvol ? SURVOL : COUL[m.type], weight: ep, interactive: false, lineCap: 'butt',
+            dashArray: TIRET(m.type) && !enSurvol ? (m.type === 'coupe' ? '2 4' : '6 4') : null, opacity: actif ? 1 : 0.75
           }).addTo(calqueBat);
         }
       }
@@ -465,20 +483,20 @@
       const places = placerEtiquettes(r, bat, restants, boites);
       const ll = p => carte.layerPointToLatLng([p.x, p.y]);
       for (const m of r.murs) {
-        const enSurvol = survol === m.numero, coul = enSurvol ? (document.body.classList.contains('clair') ? '#0a66c2' : '#ffffff') : COULEURS[m.type];
-        const texte = '<b>' + m.numero + '</b> · ' + nb(m.longueur);
+        const enSurvol = survol === m.numero, coul = enSurvol ? SURVOL : COUL[m.type];
+        const texte = '<i style="background:' + coul + '">' + m.numero + '</i>' + nb(m.longueur);
         const c = cotes[m.numero];
         let mk;
         if (c) {
-          c.traits.forEach((tr, k) => L.polyline(tr.map(ll), { color: coul, weight: k > 2 ? 1.6 : 1, opacity: 0.95, interactive: false }).addTo(calqueEtiq));
+          c.traits.forEach((tr, k) => L.polyline(tr.map(ll), { color: pro ? '#c9d1d9' : '#4b5563', weight: k > 2 ? 1.2 : 0.8, opacity: 0.9, interactive: false }).addTo(calqueEtiq));
           mk = L.marker(ll(c.texte), { icon: L.divIcon({ className: 'etiq-ancre', iconSize: null,
-            html: '<span class="cote' + (enSurvol ? ' survol' : '') + '" style="color:' + COULEURS[m.type] + ';transform:translate(-50%,-50%) rotate(' + c.ang.toFixed(1) + 'deg)">' + texte + '</span>' }) });
+            html: '<span class="cote' + (enSurvol ? ' survol' : '') + '" style="transform:translate(-50%,-50%) rotate(' + c.ang.toFixed(1) + 'deg)">' + texte + '</span>' }) });
         } else {
           const pl = places[m.numero];
-          L.polyline([pl.pied, pl.centre], { color: coul, weight: 1, interactive: false }).addTo(calqueEtiq);
+          L.polyline([pl.pied, pl.centre], { color: pro ? '#c9d1d9' : '#4b5563', weight: 0.8, interactive: false }).addTo(calqueEtiq);
           L.circleMarker(pl.pied, { radius: 2, color: coul, fillColor: coul, fillOpacity: 1, weight: 1, interactive: false }).addTo(calqueEtiq);
           mk = L.marker(pl.centre, { icon: L.divIcon({ className: 'etiq-ancre', iconSize: null,
-            html: '<span class="etiquette' + (enSurvol ? ' survol' : '') + '" style="color:' + COULEURS[m.type] + ';border-color:' + COULEURS[m.type] + '">' + texte + '</span>' }) });
+            html: '<span class="etiquette' + (enSurvol ? ' survol' : '') + '">' + texte + '</span>' }) });
         }
         mk.addTo(calqueEtiq);
         mk.on('mouseover', () => { if (survol !== m.numero) { survol = m.numero; dessiner(); marquerLigne(); } });
@@ -512,13 +530,24 @@
       return '<li data-id="' + b.id + '" class="' + (b.id === selection ? 'actif' : multi.has(b.id) ? 'actif second' : '') + '">' +
         '<span class="nom">' + echap(b.nom) + '</span>' +
         '<span class="sous">' + echap(b.adresse || 'Adresse inconnue') + '</span>' +
-        '<span class="valeur">' + nb(r.facades) + ' m<small>façades</small></span></li>';
+        '<span class="valeur">' + nb(r.facades) + ' m<small>murs ext.</small></span></li>';
     }).join('') + (batiments.length > 1 && multi.size < 2 ? '<li class="astuce">Maj + clic (sur la liste ou la carte) pour en sélectionner plusieurs : totaux et 3D commune.</li>' : '');
     ul.querySelectorAll('li[data-id]').forEach(li => li.onclick = ev => {
       const plus = ev.shiftKey || ev.metaKey || ev.ctrlKey;
       selectionner(li.dataset.id, !plus, plus);
     });
   }
+
+  /* Saisie de HSPM / niveaux : valeur vide = automatique ; hors limites = refusée (null : on garde l'ancienne) */
+  const LIMITES = { hspm: [1.5, 10], niveaux: [1, 80] };
+  const saisieValide = (champ, v) => {
+    const t = String(v == null ? '' : v).trim().replace(',', '.');
+    if (t === '') return undefined;
+    const x = champ === 'niveaux' ? Math.round(+t) : +t, [a, b] = LIMITES[champ];
+    if (!(x >= a && x <= b)) { message(champ === 'hspm' ? 'HSPM refusée : saisissez une hauteur entre 1,5 et 10 m.' : 'Niveaux refusés : saisissez un nombre entre 1 et 80.', 'erreur'); return null; }
+    return x;
+  };
+  const appliquerSaisie = (obj, champ, v) => { const x = saisieValide(champ, v); if (x !== null) { obj[champ] = x; message('', ''); } return x !== null; };
 
   let murEdite = null; // numéro du mur dont le réglage est ouvert
   const TYPES_CHOIX = ['facade', 'cour', 'mitoyen'];
@@ -553,7 +582,7 @@
         '<td><span class="num" style="--c:' + COULEURS[m.type] + '">' + m.numero + '</span></td>' +
         '<td><span class="type' + (TIRET(m.type) ? ' tiret' : '') + '" style="--c:' + COULEURS[m.type] + '">' + typeTxt + '</span></td>' +
         '<td class="chiffre">' + nb(m.longueur) + ' m</td>' +
-        '<td>' + m.orientation.huit + '</td>' +
+        '<td>' + m.orientation.quatre + '</td>' +
         '<td class="chiffre">' + hTxt + '</td>' +
         '<td class="chiffre">' + (m.type === 'coupe' ? '—' : surfTxt(m.surfFacade)) +
           (m.surfMitoyen > 0.05 ? '<small class="dessus">+ ' + nb(m.surfMitoyen, 1) + ' mitoyen</small>' : '') + '</td></tr>';
@@ -562,7 +591,7 @@
         ligne += '<tr class="reglage"><td colspan="6"><div class="reglage-mur">' +
           '<label>Type <select id="rg-type"><option value="">Automatique (' + TYPES[m.auto ? 'facade' : m.typeCadastre] + ')</option>' +
             TYPES_CHOIX.map(t => '<option value="' + t + '"' + (rg.type === t ? ' selected' : '') + '>' + TYPES[t] + '</option>').join('') + '</select></label>' +
-          '<label>HSPM <input id="rg-hspm" type="number" step="0.01" min="1" max="10" value="' + (rg.hspm || '') + '" placeholder="' + (bat.hspm ? nb(+bat.hspm, 2) : '—') + '"> m</label>' +
+          '<label>HSPM <input id="rg-hspm" type="text" inputmode="decimal" value="' + (rg.hspm || '') + '" placeholder="' + (bat.hspm ? nb(+bat.hspm, 2) : '—') + '"> m</label>' +
           '<label>Niveaux <input id="rg-niv" type="number" step="1" min="1" max="60" value="' + (rg.niveaux || '') + '" placeholder="' + (r.niveauxBat || '—') + '"></label>' +
           '<button id="rg-raz" class="secondaire petit">Réinitialiser</button>' +
           '<p>' + (m.typeCadastre === 'mitoyen'
@@ -581,11 +610,11 @@
         (t.terrasse
           ? '<p class="aide">Toiture-terrasse détectée (' + nb(t.hauteurTerrasse, 1) + ' m au-dessus du sol). Surface = emprise complète, jusqu’au nu extérieur des murs.</p>'
           : '<table><thead><tr><th>Pan</th><th>Orientation</th><th class="chiffre">Pente</th><th class="chiffre">Au sol</th><th class="chiffre">Réelle</th></tr></thead><tbody>' +
-            t.pans.map(p => '<tr><td><span class="num" style="--c:' + p.couleur + '">' + p.lettre + '</span></td>' +
-              '<td>' + (p.orientation ? p.orientation.huit + ' <span class="gris">' + p.orientation.degres + '°</span>' : 'Plat') + '</td>' +
+            t.pans.map(p => '<tr><td><span class="num" style="--c:#6b7280">' + p.lettre + '</span></td>' +
+              '<td>' + (p.orientation ? p.orientation.quatre + ' <span class="gris">' + p.orientation.degres + '°</span>' : 'Plat') + '</td>' +
               '<td class="chiffre">' + Math.round(p.pente) + '°</td><td class="chiffre">' + nb(p.sol, 1) + ' m²</td>' +
               '<td class="chiffre">' + nb(p.reelle, 1) + ' m²</td></tr>').join('') + '</tbody></table>' +
-            '<p class="aide">Pans détectés dans le relief LiDAR. Les surfaces au sol couvrent toute l’emprise, jusqu’au nu extérieur des murs (débords non compris). Réelle = au sol ÷ cos(pente). Couleurs visibles dans « Voir en 3D ».</p>');
+            '<p class="aide">Pans détectés dans le relief LiDAR. Les surfaces au sol couvrent toute l’emprise, jusqu’au nu extérieur des murs (débords non compris). Réelle = au sol ÷ cos(pente). En 3D, survolez un pan pour le repérer.</p>');
     }
 
     zone.innerHTML =
@@ -593,35 +622,39 @@
         '<input id="nom" value="' + echap(bat.nom) + '" aria-label="Nom du bâtiment">' +
         '<input id="adresse" class="adresse" value="' + echap(bat.adresse || '') + '" placeholder="Adresse inconnue : cliquez pour la saisir" aria-label="Adresse">' +
         (bat.parcelle ? '<div class="sous">Parcelle ' + echap(bat.parcelle) + '</div>' : '') +
-        '<div class="badges">' + source + etatLidar + '</div>' + ign +
+        '<div class="badges">' + source + etatLidar + '</div>' +
       '</div>' +
       '<div class="pp">Hauteur</div>' +
       '<div class="saisie-h">' +
-        '<label>HSPM <input id="hspm" type="number" step="0.01" min="1" max="10" value="' + (bat.hspm || '') + '" placeholder="2,50"></label>' +
+        '<label>HSPM <input id="hspm" type="text" inputmode="decimal" value="' + (bat.hspm ? String(bat.hspm).replace('.', ',') : '') + '" placeholder="2,50"></label>' +
         '<span>×</span>' +
         '<label><input id="niveaux" type="number" step="1" min="1" max="60" value="' + (bat.niveaux || '') + '" placeholder="' + ((bat.ign && bat.ign.etages) || '—') + '" style="width:40px"> niveaux</label>' +
         '<span>=</span><b>' + (r.saisie ? nb(+bat.hspm * r.niveauxBat, 2) + ' m' : '—') + '</b>' +
         '<p>' + (r.saisie ? 'Surface de façade = HSPM × niveaux × longueur (sans épaisseur de plancher).'
-          : '<b>Saisissez la HSPM.</b> En attendant, les surfaces utilisent la hauteur LiDAR (dessus du toit), plus haute que la HSPM.') +
-          (controle ? '<br>' + controle : '') + '</p>' +
+          : '<b>Saisissez la HSPM.</b> En attendant, les surfaces utilisent la hauteur LiDAR (dessus du toit), plus haute que la HSPM.') + '</p>' +
       '</div>' +
-      '<div class="pp">Synthèse</div>' +
-      '<table class="synthese"><tbody>' +
-        '<tr class="fort"><td>Façades</td><td class="n">' + nb(r.facades) + ' m</td><td class="n">' + surfTxt(r.surfFacades) + '</td></tr>' +
-        '<tr><td>Mitoyens</td><td class="n">' + nb(r.mitoyens) + ' m</td><td class="n">' + surfTxt(r.surfMitoyens) + '</td></tr>' +
-        '<tr><td>Toiture' + (r.toiture && r.toiture.terrasse ? ' (terrasse)' : '') + '</td><td class="n"></td><td class="n">' + surfTxt(r.surfToiture) + '</td></tr>' +
-        '<tr><td>Emprise au sol</td><td class="n"></td><td class="n">' + nb(r.aire, 1) + ' m²</td></tr>' +
-        '<tr><td>Périmètre</td><td class="n">' + nb(r.perimetre) + ' m</td><td class="n"></td></tr>' +
-        '<tr><td>Hauteur max (LiDAR)</td><td class="n">' + (r.toit ? nb(r.toit.max, 1) + ' m' : '—') + '</td><td class="n"></td></tr>' +
-      '</tbody></table>' +
+      '<div class="cartes-synth">' +
+        '<div class="carte-s"><span>Murs extérieurs</span><b>' + surfTxt(r.surfFacades) + '</b><small>' + nb(r.facades) + ' m de long</small></div>' +
+        '<div class="carte-s"><span>Mitoyens</span><b>' + surfTxt(r.surfMitoyens) + '</b><small>' + nb(r.mitoyens) + ' m de long</small></div>' +
+        '<div class="carte-s"><span>Toiture' + (r.toiture && r.toiture.terrasse ? ' terrasse' : '') + '</span><b>' + surfTxt(r.surfToiture) + '</b><small>surface réelle</small></div>' +
+      '</div>' +
       (() => {
         const g = M.parOrientation(r.murs);
         if (!g.length) return '';
-        return '<div class="pp">Façades par orientation</div><table class="synthese orient"><tbody>' +
-          g.map(e => '<tr><td><b>' + e.orientation + '</b> <span class="gris">murs ' + e.murs.join(', ') + '</span></td>' +
-            '<td class="n">' + nb(e.longueur) + ' m</td><td class="n">' + (e.sansH ? '—' : nb(e.surface, 1) + ' m²') + '</td></tr>').join('') +
-          '</tbody></table>';
+        return '<div class="pp">Murs extérieurs par orientation</div><div class="orient4">' +
+          g.map(e => '<div class="o4"><div class="o4-tete"><b>' + e.orientation + '</b><span>' + (e.longueur ? nb(e.longueur) + ' m' : '') + '</span><span' + (e.sansH ? ' title="' + e.sansH + ' mur(s) sans hauteur non compté(s) : saisissez la HSPM"' : '') + '>' + (e.surface > 0 ? nb(e.surface, 1) + ' m²' + (e.sansH ? ' *' : '') : '—') + '</span></div>' +
+            e.details.map(d => '<div class="o4-mur" data-n="' + d.numero + '"><i style="background:' + COULEURS[d.type] + '">' + echap(d.nom) + '</i>' +
+              '<span class="gris">' + (d.haut ? 'mitoyen, partie haute' : TYPES[d.type].toLowerCase()) + '</span>' +
+              '<span>' + (d.longueur != null ? nb(d.longueur) + ' m' : '') + '</span><span>' + (d.surface != null ? nb(d.surface, 1) + ' m²' : '—') + '</span></div>').join('') +
+            '</div>').join('') + '</div>';
       })() +
+      '<details class="details-bat"><summary>Détails</summary><table class="synthese"><tbody>' +
+        '<tr><td>Emprise au sol</td><td class="n">' + nb(r.aire, 1) + ' m²</td></tr>' +
+        '<tr><td>Périmètre</td><td class="n">' + nb(r.perimetre) + ' m</td></tr>' +
+        '<tr><td>Hauteur max (LiDAR)</td><td class="n">' + (r.toit ? nb(r.toit.max, 1) + ' m' : '—') + '</td></tr>' +
+        (controle ? '<tr><td colspan="2" class="gris">' + controle + '</td></tr>' : '') +
+        (bat.ign && bat.ign.hauteur ? '<tr><td colspan="2" class="gris">Référence IGN BD TOPO : ' + nb(bat.ign.hauteur, 1) + ' m' + (bat.ign.etages ? ', ' + bat.ign.etages + ' niveau' + (bat.ign.etages > 1 ? 'x' : '') : '') + '</td></tr>' : '') +
+      '</tbody></table></details>' +
       (nbPetits ? '<label class="option"><input type="checkbox" id="rattacher"' + (bat.rattacher ? ' checked' : '') + '> ' +
         'Rattacher les petits murs (moins de 30 cm) à leurs voisins <span class="gris">' + nbPetits + ' concerné' + (nbPetits > 1 ? 's' : '') + '</span></label>' : '') +
       '<div class="outils">' +
@@ -630,7 +663,7 @@
         '<button id="btn-couper">Couper</button>' +
         '<button id="btn-suppr" class="danger">Supprimer</button>' +
       '</div>' +
-      '<div class="pp">Murs</div>' +
+      '<div class="pp">Tous les murs</div>' +
       '<table class="murs"><thead><tr><th>N°</th><th>Type</th><th class="chiffre">Long.</th><th>Orient.</th><th class="chiffre">Hauteur</th><th class="chiffre">Surface</th></tr></thead>' +
       '<tbody>' + lignes + '</tbody></table>' +
       '<p class="aide">Cliquez sur un mur (ligne ou étiquette sur la carte) pour changer son type, sa HSPM ou son nombre de niveaux. ' +
@@ -649,11 +682,10 @@
             '<td><button class="ico-btn suppr-mesure" data-i="' + i + '" title="Supprimer cette mesure">✕</button></td></tr>').join('') + '</tbody></table>'
         : '<p class="aide">Aucune mesure. Outils « Distance » (D) et « Surface » (S) dans la barre du haut, ou dans la vue 3D pour mesurer une hauteur ou la surface d’une façade ou d’un pan de toit.</p>');
 
-    const num = (v, ent) => { const x = ent ? Math.round(+v) : +v; return v === '' || !(x > 0) ? undefined : x; };
     $('#nom').onchange = e => { bat.nom = e.target.value.trim() || bat.nom; sauver(); afficherListe(); };
     $('#adresse').onchange = e => { bat.adresse = e.target.value.trim(); sauver(); afficherListe(); };
-    $('#hspm').onchange = e => { bat.hspm = num(e.target.value.replace(',', '.')); sauver(); toutAfficher(); };
-    $('#niveaux').onchange = e => { bat.niveaux = num(e.target.value, true); sauver(); toutAfficher(); };
+    $('#hspm').onchange = e => { appliquerSaisie(bat, 'hspm', e.target.value); sauver(); toutAfficher(); };
+    $('#niveaux').onchange = e => { appliquerSaisie(bat, 'niveaux', e.target.value); sauver(); toutAfficher(); };
     $('#btn-suppr').onclick = () => {
       if (!confirm('Supprimer « ' + bat.nom + ' » de la liste ?')) return;
       batiments = batiments.filter(b => b !== bat); multi.delete(bat.id); selection = multi.size ? [...multi][0] : null; sauver(); toutAfficher(); nettoyerGrilles();
@@ -681,14 +713,19 @@
     if (mE) {
       const maj = champs => { changerReglageMur(bat, mE.milieu, champs); sauver(); toutAfficher(); };
       $('#rg-type').onchange = e => maj({ type: e.target.value || undefined });
-      $('#rg-hspm').onchange = e => maj({ hspm: num(e.target.value.replace(',', '.')) });
-      $('#rg-niv').onchange = e => maj({ niveaux: num(e.target.value, true) });
+      $('#rg-hspm').onchange = e => { const x = saisieValide('hspm', e.target.value); if (x === null) afficherDetail(); else maj({ hspm: x }); };
+      $('#rg-niv').onchange = e => { const x = saisieValide('niveaux', e.target.value); if (x === null) afficherDetail(); else maj({ niveaux: x }); };
       $('#rg-raz').onclick = () => maj({ type: undefined, hspm: undefined, niveaux: undefined });
     }
     zone.querySelectorAll('tbody tr[data-n]').forEach(tr => {
       tr.onmouseenter = () => { survol = +tr.dataset.n; dessiner(); };
       tr.onmouseleave = () => { survol = null; dessiner(); };
       tr.onclick = () => { murEdite = murEdite === +tr.dataset.n ? null : +tr.dataset.n; afficherDetail(); };
+    });
+    // survol d'un mur dans le classement par orientation : le mur s'allume sur la carte
+    zone.querySelectorAll('.o4-mur[data-n]').forEach(el => {
+      el.onmouseenter = () => { survol = +el.dataset.n; el.classList.add('survol'); dessiner(); };
+      el.onmouseleave = () => { survol = null; el.classList.remove('survol'); dessiner(); };
     });
   }
 
@@ -704,7 +741,7 @@
     zone.insertAdjacentHTML('afterbegin', '<div class="bloc-multi"><div class="pp">Sélection : ' + bs.length + ' bâtiments</div>' +
       '<p class="aide">' + bs.map(b => echap(b.nom)).join(' · ') + '</p>' +
       '<table class="synthese"><tbody>' +
-      '<tr class="fort"><td>Façades</td><td class="chiffre">' + nb(t.facades) + ' m</td><td class="chiffre">' + nb(t.surfFacades, 1) + ' m²</td></tr>' +
+      '<tr class="fort"><td>Murs extérieurs</td><td class="chiffre">' + nb(t.facades) + ' m</td><td class="chiffre">' + nb(t.surfFacades, 1) + ' m²</td></tr>' +
       '<tr><td>Mitoyens</td><td class="chiffre">' + nb(t.mitoyens) + ' m</td><td class="chiffre">' + nb(t.surfMitoyens, 1) + ' m²</td></tr>' +
       '<tr><td>Toiture</td><td></td><td class="chiffre">' + nb(t.toit, 1) + ' m²</td></tr>' +
       '<tr><td>Emprise au sol</td><td></td><td class="chiffre">' + nb(t.aire, 1) + ' m²</td></tr>' +
@@ -762,7 +799,7 @@
 
   let occupe = false;
   async function analyser(lon, lat, ajouter) {
-    if (occupe) return;
+    if (occupe) { message('Lecture du bâtiment précédent en cours, patientez un instant…', 'info'); return; }
     const p = GEO.versL93(lon, lat);
     for (const b of batiments) {
       if (M.dansPolygone(p, b.anneaux.map(a => a.sommets))) { selectionner(b.id, false, ajouter); return; }
@@ -832,13 +869,19 @@
   async function ouvrir3D(x) {
     const liste = Array.isArray(x) ? x : [x];
     const bat = liste[0], seul = liste.length === 1;
+    if (!seul) { // 3D commune : seulement pour des bâtiments voisins (sinon scène de plusieurs kilomètres, page bloquée)
+      const pts = liste.flatMap(b => b.anneaux[0].sommets), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      if (Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) > 400) {
+        message('3D commune impossible : ces bâtiments sont trop éloignés (plus de 400 m). Ouvrez-les un par un.', 'erreur'); return;
+      }
+    }
     bat3D = liste;
     $('#vue3d').hidden = false;
     $('#titre3d').textContent = 'Vue 3D · ' + (seul ? bat.nom : liste.length + ' bâtiments');
     document.querySelectorAll('.saisie3d').forEach(el => { el.hidden = !seul; });
     if (seul) {
       if (bat.etages && !bat.niveaux) { bat.niveaux = bat.etages; delete bat.etages; sauver(); }
-      $('#hspm3d').value = bat.hspm || '';
+      $('#hspm3d').value = bat.hspm ? String(bat.hspm).replace('.', ',') : '';
       $('#niveaux3d').value = bat.niveaux || '';
       $('#niveaux3d').placeholder = (bat.ign && bat.ign.etages) || '—';
     }
@@ -875,13 +918,13 @@
     return best;
   }
   $('#fermer3d').onclick = () => { VUE3D.fermer(); $('#vue3d').hidden = true; bat3D = null; };
-  const saisie3D = (champ, ent) => e => {
+  const saisie3D = champ => e => {
     if (!bat3D || bat3D.length !== 1) return;
-    const v = ent ? Math.round(+e.target.value) : +String(e.target.value).replace(',', '.');
-    bat3D[0][champ] = v > 0 ? v : undefined; sauver(); toutAfficher(); ouvrir3D(bat3D);
+    if (!appliquerSaisie(bat3D[0], champ, e.target.value)) { e.target.value = bat3D[0][champ] || ''; return; }
+    sauver(); toutAfficher(); ouvrir3D(bat3D);
   };
-  $('#hspm3d').onchange = saisie3D('hspm', false);
-  $('#niveaux3d').onchange = saisie3D('niveaux', true);
+  $('#hspm3d').onchange = saisie3D('hspm');
+  $('#niveaux3d').onchange = saisie3D('niveaux');
 
   /* ---------- Découpe ---------- */
   let coupe = null;
@@ -1031,7 +1074,7 @@
   carte.on('mousemove', e => { if (mesure) { mesure.survol = accrocher(e.latlng); redessinerMesure(); } });
   carte.on('dblclick', e => { if (mesure) { L.DomEvent.stop(e); terminerMesure(); } });
   document.addEventListener('keydown', e => {
-    if (e.target.matches('input, select, textarea')) return;
+    if (e.target.matches && e.target.matches('input, select, textarea')) return;
     if (mesure) {
       if (e.key === 'Escape') { arreterMesure(); message('', ''); }
       else if (e.key === 'Enter') terminerMesure();
@@ -1136,11 +1179,13 @@
   }
   $('#btn-excel').onclick = async () => {
     if (!batiments.length) { message('Aucun bâtiment à exporter.', 'erreur'); return; }
-    try { await EXPORT.excel(await donneesExport(), TYPES); } catch (e) { console.error(e); message('Export Excel impossible : ' + e.message, 'erreur'); }
+    message('Préparation du fichier Excel…', 'info');
+    try { await EXPORT.excel(await donneesExport(), TYPES); message('', ''); } catch (e) { console.error(e); message('Export Excel impossible : ' + e.message, 'erreur'); }
   };
   $('#btn-pdf').onclick = async () => {
     if (!batiments.length) { message('Aucun bâtiment à exporter.', 'erreur'); return; }
-    try { EXPORT.pdf(await donneesExport(), TYPES, COULEURS); } catch (e) { console.error(e); message('Export PDF impossible : ' + e.message, 'erreur'); }
+    message('Préparation du PDF…', 'info');
+    try { EXPORT.pdf(await donneesExport(), TYPES, COULEURS); message('', ''); } catch (e) { console.error(e); message('Export PDF impossible : ' + e.message, 'erreur'); }
   };
   $('#btn-vider').onclick = () => {
     if (!batiments.length) return;
