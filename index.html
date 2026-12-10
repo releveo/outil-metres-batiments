@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Métrés des façades</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="style.css?v=67">
+  <link rel="stylesheet" href="style.css?v=70">
 </head>
 <body class="sombre">
   <header class="barre-outils">
@@ -123,6 +123,7 @@
         </section>
         <section id="a-murs"><h3>Corriger un mur</h3>
           <p>Cliquez sur un mur (sa ligne dans « Tous les murs », ou son étiquette sur la carte) pour changer son <b>type</b> (façade, cour, mitoyen), sa <b>HSPM</b> ou son <b>nombre de niveaux</b>. « Réinitialiser » revient aux valeurs automatiques.</p>
+          <p><b>Rue ou cour, repéré automatiquement</b> : l’outil regarde devant chaque mur, à plusieurs endroits, jusqu’à 25 m. S’il atteint la voie publique (terrain hors de toute parcelle du cadastre) ou l’axe d’une rue, le mur est <b>sur rue</b>. S’il bute sur un bâtiment ou reste dans des terrains privés, il est <b>sur cour</b>. Une allée privée sans nom compte comme cour. En cas de doute, corrigez le type du mur à la main.</p>
           <p>Un mur collé à un voisin <b>nettement plus bas</b> est compté en façade pour sa partie au-dessus du voisin ; la partie contre le voisin reste en mitoyen.</p>
           <p>« Rattacher les petits murs » fusionne les décrochés de moins de 30 cm avec leurs voisins, pour une liste plus lisible.</p>
         </section>
@@ -179,11 +180,11 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-  <script src="js/geo.js?v=67"></script>
-  <script src="js/mesure.js?v=67"></script>
-  <script src="js/coupe.js?v=67"></script>
-  <script src="js/export.js?v=67"></script>
-  <script src="js/vue3d.js?v=67"></script>
-  <script src="js/app.js?v=67"></script>
+  <script src="js/geo.js?v=70"></script>
+  <script src="js/mesure.js?v=70"></script>
+  <script src="js/coupe.js?v=70"></script>
+  <script src="js/export.js?v=70"></script>
+  <script src="js/vue3d.js?v=70"></script>
+  <script src="js/app.js?v=70"></script>
 </body>
 </html>

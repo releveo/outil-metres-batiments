@@ -43,6 +43,18 @@ const GEO = (() => {
     return d.features || [];
   }
 
+  /* Tronçons de route BD TOPO d'un rectangle (axes des voies, rues privées comprises). */
+  async function routes(x1, y1, x2, y2) {
+    const d = await lireJson(urlWfs('BDTOPO_V3:troncon_de_route', x1, y1, x2, y2, 2000));
+    // une vraie rue : nommée, ou ouverte à tous ; les allées d'accès sans nom réservées aux riverains sont écartées
+    return (d.features || []).filter(f => {
+      const p = f.properties;
+      if (['Sentier', 'Escalier', 'Chemin', 'Piste cyclable'].includes(p.nature)) return false;
+      const nom = p.nom_collaboratif_gauche || p.nom_collaboratif_droite || p.cpx_toponyme_route_nommee || p.nom_voie_ban_gauche || p.nom_voie_ban_droite;
+      return !!nom || p.acces_vehicule_leger === 'Libre';
+    });
+  }
+
   /* Parcelles cadastrales d'un rectangle (pour le dessin du cadastre sur la photo). */
   async function parcellesZone(x1, y1, x2, y2) {
     const d = await lireJson(urlWfs('CADASTRALPARCELS.PARCELLAIRE_EXPRESS:parcelle', x1, y1, x2, y2, 5000));
@@ -125,5 +137,5 @@ const GEO = (() => {
     return (Math.atan2(y, x) / r + 360) % 360;
   }
 
-  return { versL93, versWGS, batiments, batimentsCadastre, parcelles, parcellesZone, hauteurs, adresseInverse, chercherAdresse, azimut };
+  return { versL93, versWGS, batiments, batimentsCadastre, parcelles, parcellesZone, routes, hauteurs, adresseInverse, chercherAdresse, azimut };
 })();

@@ -224,6 +224,60 @@
   }
 
   const enCours = new Set();
+  /* Rue ou cour ? On part de chaque mur vers l'extérieur, comme un œil qui regarde devant la façade :
+     - on sort de toute parcelle cadastrale (la rue appartient au domaine public, non cadastré) : façade sur rue ;
+     - on bute sur un bâtiment, ou on reste dans des terrains privés : façade sur cour.
+     Plusieurs regards par mur, vote à la majorité. Résultat enregistré : murs « sur rue » (segments). */
+  const rueCourEnCours = new Set();
+  async function reperRueCour(bat) {
+    const rc = racine(bat);
+    if (rc.cotesRue || rueCourEnCours.has(rc.id)) return;
+    rueCourEnCours.add(rc.id);
+    try {
+      const ext = rc.anneaux[0].sommets, xs = ext.map(q => q[0]), ys = ext.map(q => q[1]);
+      const PORTEE = 25, z = [Math.min(...xs) - PORTEE - 5, Math.min(...ys) - PORTEE - 5, Math.max(...xs) + PORTEE + 5, Math.max(...ys) + PORTEE + 5];
+      const [P, B, R] = await Promise.all([GEO.parcellesZone(...z), GEO.batimentsCadastre(...z, 3000), GEO.routes(...z).catch(() => [])]);
+      // axes des routes (une rue privée est une parcelle : seul son axe la trahit)
+      const axes = [];
+      R.forEach(f => (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates)
+        .forEach(l => l.forEach((q, i) => { if (i) axes.push([l[i - 1][0], l[i - 1][1], q[0], q[1]]); })));
+      const coupe = (a, b, s) => { // le segment a-b croise-t-il l'axe s ?
+        const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        const c = [s[0], s[1]], d = [s[2], s[3]];
+        return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+      };
+      const croiseRoute = (a, b) => axes.some(s => coupe(a, b, s));
+      const prep = fs => fs.flatMap(f => polygones(f).map(pc => {
+        const rs = en2D(pc), e = rs[0], bx = e.map(q => q[0]), by = e.map(q => q[1]);
+        return { rs, x1: Math.min(...bx), x2: Math.max(...bx), y1: Math.min(...by), y2: Math.max(...by) };
+      }));
+      const parcs = prep(P), bats = prep(B).concat(prep([{ geometry: { type: 'Polygon', coordinates: rc.anneaux.map(a => a.sommets.concat([a.sommets[0]])) } }]));
+      if (!parcs.length) return; // pas de cadastre ici : on garde le classement simple
+      const dans = (L, p) => L.some(o => p[0] >= o.x1 && p[0] <= o.x2 && p[1] >= o.y1 && p[1] <= o.y2 && M.dansPolygone(p, o.rs));
+      const regard = (p0, n) => {
+        for (let d = 0.6; d <= PORTEE; d += 0.75) {
+          const p = [p0[0] + n[0] * d, p0[1] + n[1] * d];
+          if (dans(bats, p)) return croiseRoute(p0, p) ? 'public' : 'bati';
+          if (!dans(parcs, p)) return 'public';
+        }
+        return croiseRoute(p0, [p0[0] + n[0] * PORTEE, p0[1] + n[1] * PORTEE]) ? 'public' : 'prive';
+      };
+      const rues = [];
+      ext.forEach((a, i) => {
+        const b = ext[(i + 1) % ext.length], L = M.len(M.sub(b, a)); if (L < 0.3) return;
+        const u = M.unit(M.sub(b, a)), n = [u[1], -u[0]];
+        // normale extérieure : vérifiée par un point juste devant le mur
+        const mil = M.mul(M.add(a, b), 0.5), sens = M.dansPolygone(M.add(mil, M.mul(n, 0.2)), [ext]) ? -1 : 1;
+        const nn = M.mul(n, sens), ts = L < 2 ? [0.5] : [0.15, 0.32, 0.5, 0.68, 0.85];
+        const pub = ts.filter(t => regard(M.add(a, M.mul(M.sub(b, a), t)), nn) === 'public').length;
+        if (pub / ts.length >= 0.4) rues.push([a.map(v => +v.toFixed(2)), b.map(v => +v.toFixed(2))]);
+      });
+      rc.cotesRue = rues;
+      sauver(); toutAfficher();
+    } catch (e) { console.warn('Repérage rue / cour :', e.message); }
+    finally { rueCourEnCours.delete(rc.id); }
+  }
+
   async function mesurerHauteurs(bat, pointIGN) {
     if (enCours.has(bat.id)) return;
     enCours.add(bat.id);
@@ -269,7 +323,7 @@
 
   const memo = new WeakMap();
   function calculer(bat) {
-    const cle = (bat.rattacher ? 1 : 0) + '|' + (bat.lidar || '') + '|' + (grilleDe(bat) ? 1 : 0) + '|' + bat.hspm + '|' + bat.niveaux + '|' + JSON.stringify(bat.reglagesMurs || []);
+    const cle = (bat.rattacher ? 1 : 0) + '|' + (racine(bat).cotesRue ? racine(bat).cotesRue.length : '-') + '|' + (bat.lidar || '') + '|' + (grilleDe(bat) ? 1 : 0) + '|' + bat.hspm + '|' + bat.niveaux + '|' + JSON.stringify(bat.reglagesMurs || []);
     const m0 = memo.get(bat);
     if (m0 && m0.cle === cle) return m0.r;
     const r = calculerSansCache(bat);
@@ -297,6 +351,14 @@
     const niveauxBat = +bat.niveaux || (bat.ign && +bat.ign.etages) || 0;
     const saisie = +bat.hspm > 0 && niveauxBat > 0;
     let num = 0, aire = 0;
+    // murs sur rue repérés (null tant que le repérage n'a pas tourné : classement simple du cadastre)
+    const rues = racine(bat).cotesRue || null;
+    const surRue = mil => rues.some(sg => M.distSegment(mil, sg[0], sg[1]) < 0.3);
+    const coteDe = (an, i, mil) => {
+      const t = an.types[i];
+      if (t !== 'facade' || !rues || an.trou) return t;
+      return surRue(mil) ? 'facade' : 'cour';
+    };
     const anneaux = bat.anneaux.map(an0 => {
       aire += an0.trou ? -Math.abs(M.aireSignee(an0.sommets)) : Math.abs(M.aireSignee(an0.sommets));
       const an = bat.rattacher ? Object.assign({ trou: an0.trou }, rattacher(an0.sommets, an0.types)) : an0;
@@ -307,7 +369,7 @@
         const n = [u[1], -u[0]];
         const milieu = M.mul(M.add(p, q), 0.5);
         const longueur = M.len(M.sub(q, p));
-        const typeCadastre = an.types[i];
+        const typeCadastre = coteDe(an, i, milieu);
         const reg = reglageMur(bat, milieu) || {};
         const lidar = M.hauteurMur(g, p, q, n);
         // hauteur retenue : HSPM x niveaux saisis (mur puis bâtiment), sinon LiDAR
@@ -318,7 +380,8 @@
         // bâtiment collé : hauteur du voisin
         const hv = typeCadastre === 'mitoyen' ? M.hauteurVoisin(g, p, q, n) : null;
         let type = typeCadastre, auto = false;
-        if (typeCadastre === 'mitoyen' && hv != null && H && hv < SEUIL_VOISIN_BAS * H) { type = 'facade'; auto = true; }
+        if (typeCadastre === 'mitoyen' && hv != null && H && hv < SEUIL_VOISIN_BAS * H) { type = rues && !surRue(milieu) ? 'cour' : 'facade'; auto = true; }
+        const typeAuto = type;
         if (reg.type) { type = reg.type; auto = false; }
         let contact = 0;
         if (H && type !== 'coupe') {
@@ -327,7 +390,7 @@
           else if (typeCadastre === 'mitoyen') contact = hv != null ? Math.min(hv, H) : H;
         }
         return {
-          index: i, numero: ++num, type, typeCadastre, manuel: !!reg.type, auto, reglage: reg,
+          index: i, numero: ++num, type, typeAuto, typeCadastre, manuel: !!reg.type, auto, reglage: reg,
           longueur, n, milieu, orientation: M.orientation(GEO.azimut(milieu, n)),
           hauteur: lidar, H, sourceH, hv, hspm: hspm || null, niveaux: niv || null,
           surfFacade: H && type !== 'coupe' ? (H - contact) * longueur : null,
@@ -606,7 +669,7 @@
 
     const surfTxt = v => v != null ? nb(v, 1) + ' m²' : '—';
     const lignes = r.murs.map(m => {
-      const typeTxt = TYPES[m.type] + (m.auto ? ' <span class="marque" title="Le cadastre colle un bâtiment voisin, mais il est bien plus bas (' + nb(m.hv, 1) + ' m) : mur classé façade">voisin bas</span>' : '') +
+      const typeTxt = TYPES[m.type] + (m.auto ? ' <span class="marque" title="Le cadastre colle un bâtiment voisin, mais il est bien plus bas (' + nb(m.hv, 1) + ' m) : la partie au-dessus du voisin est un mur extérieur">voisin bas</span>' : '') +
         (m.manuel ? ' <span class="marque">✎</span>' : '');
       const hTxt = !m.H ? '—' : nb(m.H, 2) + ' m' + (m.sourceH === 'lidar' ? ' <span class="marque" title="Hauteur LiDAR : dessus du toit">LiDAR</span>' : '');
       let ligne = '<tr data-n="' + m.numero + '" class="' + (murEdite === m.numero ? 'edite' : '') + '">' +
@@ -620,7 +683,7 @@
       if (murEdite === m.numero) {
         const rg = m.reglage || {};
         ligne += '<tr class="reglage"><td colspan="6"><div class="reglage-mur">' +
-          '<label>Type <select id="rg-type"><option value="">Automatique (' + TYPES[m.auto ? 'facade' : m.typeCadastre] + ')</option>' +
+          '<label>Type <select id="rg-type"><option value="">Automatique (' + TYPES[m.typeAuto] + ')</option>' +
             TYPES_CHOIX.map(t => '<option value="' + t + '"' + (rg.type === t ? ' selected' : '') + '>' + TYPES[t] + '</option>').join('') + '</select></label>' +
           '<label>HSPM <input id="rg-hspm" type="text" inputmode="decimal" value="' + (rg.hspm || '') + '" placeholder="' + (bat.hspm ? nb(+bat.hspm, 2) : '—') + '"> m</label>' +
           '<label>Niveaux <input id="rg-niv" type="number" step="1" min="1" max="60" value="' + (rg.niveaux || '') + '" placeholder="' + (r.niveauxBat || '—') + '"></label>' +
@@ -890,6 +953,7 @@
       batiments.push(bat);
       sauver();
       mesurerHauteurs(bat, p);
+      reperRueCour(bat);
       if (source === 'cadastre') message('', '');
       else message('Ce bâtiment n’est pas dessiné au cadastre : contour IGN BD TOPO utilisé, moins précis.', 'erreur');
       selectionner(bat.id, !ajouter, ajouter);
@@ -1237,6 +1301,8 @@
     if (batiments.length) selectionner((batiments.find(b => b.id === selection) || batiments[batiments.length - 1]).id, !selection);
     nettoyerGrilles();
   });
+  // bâtiments enregistrés avant le repérage rue / cour : repérés en arrière-plan, l'un après l'autre
+  (async () => { for (const b of batiments.slice()) if (!racine(b).cotesRue) await reperRueCour(b); })();
   window.__outil = { batiments: () => batiments, calculer, analyser, carte, grilleDe, IDB,
     vider: () => { batiments = []; selection = null; multi = new Set(); sauver(); toutAfficher(); } };
 })();
