@@ -379,7 +379,29 @@ const VUE3D = (() => {
 
   /* Bâtiments alentour (IGN BD TOPO) en volumes gris à leur hauteur BD TOPO : contexte seulement. */
   async function construireVoisins(grp, x1, y1, x2, y2, nos, ox, oy) {
-    const feats = await GEO.batiments(x1, y1, x2, y2);
+    // mêmes sources que le bâtiment relevé : contours du cadastre (tracés aux murs) et hauteurs du LiDAR HD,
+    // pour que voisins et bâtiment soient à la même échelle ; BD TOPO seulement en secours
+    const [cad, gV, bdt] = await Promise.all([
+      GEO.batimentsCadastre(x1, y1, x2, y2, 3000).catch(() => []),
+      GEO.hauteurs(Math.floor(x1), Math.floor(y1), Math.ceil(x2), Math.ceil(y2)).catch(() => null),
+      GEO.batiments(x1, y1, x2, y2).catch(() => [])
+    ]);
+    const feats = cad.length ? cad : bdt;
+    const hauteurLidar = ext => { // médiane du toit mesuré, à 0,5 m à l'intérieur du contour
+      if (!gV) return null;
+      const xs = ext.map(p => p[0]), ys = ext.map(p => p[1]), v = [];
+      for (let x = Math.min(...xs) + 0.25; x < Math.max(...xs); x += 0.5) for (let y = Math.min(...ys) + 0.25; y < Math.max(...ys); y += 0.5) {
+        if (!M.dansPolygone([x, y], [ext]) || ext.some((p, i) => M.distSegment([x, y], p, ext[(i + 1) % ext.length]) < 0.5)) continue;
+        const z = M.hauteurEn(gV, x, y); if (!Number.isNaN(z) && z > 1) v.push(z);
+      }
+      if (v.length < 6) return null;
+      v.sort((a, b) => a - b); return v[Math.floor(v.length / 2)];
+    };
+    const hauteurBdt = c => {
+      for (const f of bdt) for (const pc of (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates))
+        if (M.dansPolygone(c, [pc[0].map(q => [q[0], q[1]])])) return +f.properties.hauteur || null;
+      return null;
+    };
     const loc = (p, h) => new THREE.Vector3(p[0] - ox, h, -(p[1] - oy));
     const pos = [], traits = [];
     const recouvre = (ext, nos) => { // part de l'emprise du voisin située dans nos bâtiments (échantillonnage)
@@ -394,7 +416,6 @@ const VUE3D = (() => {
     };
     const centre = r => { let a = 0, cx = 0, cy = 0; r.forEach((p, i) => { const q = r[(i + 1) % r.length], c = p[0] * q[1] - q[0] * p[1]; a += c; cx += (p[0] + q[0]) * c; cy += (p[1] + q[1]) * c; }); return a ? [cx / (3 * a), cy / (3 * a)] : r[0]; };
     for (const f of feats) {
-      const h = +f.properties.hauteur;
       const pcs = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
       for (const pc of pcs) {
         const ext = pc[0].map(q => [q[0], q[1]]); if (ext.length > 3) ext.pop();
@@ -405,7 +426,7 @@ const VUE3D = (() => {
         if (!ext.some(dansCadre) && !dansCadre(centre(ext))) continue;
         // déjà relevé ? écarté seulement s'il recouvre en grande partie un de nos bâtiments
         if (recouvre(ext, nos) > 0.4) continue;
-        const H = h > 0 ? h : 0.3;
+        const H = hauteurLidar(ext) || hauteurBdt(centre(ext)) || +f.properties.hauteur || 3;
         // murs
         ext.forEach((p, i) => {
           const q = ext[(i + 1) % ext.length], a0 = loc(p, 0), a1 = loc(p, H), b0 = loc(q, 0), b1 = loc(q, H);
