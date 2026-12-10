@@ -359,3 +359,18 @@ body.mode-pro .leaflet-tile-pane, body.mode-pro .leaflet-cadastre-pane { filter:
 .legende-aide i { display: inline-block; width: 26px; border-top: 4px solid; vertical-align: middle; margin-right: 8px; }
 .clavier { columns: 2; list-style: none; padding-left: 0 !important; }
 kbd { font: 11px var(--mono); border: 1px solid var(--bord-fort); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: var(--fond); }
+
+/* Boussole de la carte */
+.boussole { width: 58px; height: 58px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.94);
+  box-shadow: 0 1px 5px rgba(0,0,0,.3); cursor: pointer; display: block; }
+.boussole:hover { box-shadow: 0 1px 8px rgba(0,0,0,.45); }
+.boussole svg { width: 100%; height: 100%; display: block; }
+.boussole .fond { fill: none; stroke: #c9ced6; stroke-width: 1.2; }
+.boussole .nord { fill: #dc2626; }
+.boussole .sud { fill: #6b7280; }
+.boussole text { font: 700 8px system-ui, sans-serif; text-anchor: middle; fill: #374151; }
+.boussole text.n { fill: #dc2626; font-size: 9px; }
+body.mode-pro .boussole { background: rgba(24,28,34,.92); }
+body.mode-pro .boussole .fond { stroke: #3b4350; }
+body.mode-pro .boussole text.l { fill: #cbd5e1; }
+body.mode-pro .boussole .sud { fill: #94a3b8; }

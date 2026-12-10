@@ -118,7 +118,7 @@
 
   // carte orientable comme Google Earth : Maj + glisser ou Maj + molette pour tourner, boussole pour revenir au nord
   const carte = L.map('carte', { maxZoom: 22, rotate: true, bearing: 0, touchRotate: true, shiftKeyRotate: true, pitchDrag: false, touchPitch: false, boxZoom: false,
-    rotateControl: { closeOnZeroBearing: false, position: 'topleft' } }).setView([46.6, 2.4], 6);
+    rotateControl: false }).setView([46.6, 2.4], 6);
   (() => {
     const zone = carte.getContainer();
     let rot = null;
@@ -138,8 +138,36 @@
       if (rot.bouge) { carte._rotationRecente = Date.now(); } // le clic qui suit n'est pas une sélection
       rot = null; carte.dragging.enable();
     });
-    const bous = zone.querySelector('.leaflet-control-rotate-toggle');
-    if (bous) { bous.title = 'Boussole : cliquez pour remettre le nord en haut, glissez pour tourner (ou Maj + glisser sur la carte, touches R / N)'; bous.setAttribute('aria-label', 'Remettre le nord en haut'); }
+    // boussole : montre toujours le nord ; un clic remet le nord en haut
+    const Boussole = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd() {
+        const d = L.DomUtil.create('button', 'boussole');
+        d.type = 'button';
+        d.title = 'Boussole : la flèche rouge montre le nord. Cliquez pour remettre le nord en haut (touche N). Pour tourner : Maj + glisser sur la carte, ou touche R.';
+        d.setAttribute('aria-label', 'Boussole, remettre le nord en haut');
+        d.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><g class="rose">' +
+          '<circle cx="32" cy="32" r="29" class="fond"/>' +
+          '<path d="M32 9 L38 32 L32 29 L26 32 Z" class="nord"/><path d="M32 55 L26 32 L32 35 L38 32 Z" class="sud"/>' +
+          '<text x="32" y="8.5" class="n">N</text><text x="57" y="35" class="l">E</text><text x="32" y="61.5" class="l">S</text><text x="7" y="35" class="l">O</text>' +
+          '</g></svg>';
+        L.DomEvent.disableClickPropagation(d);
+        L.DomEvent.on(d, 'click', () => carte.setBearing && carte.setBearing(0));
+        return d;
+      }
+    });
+    const boussole = new Boussole().addTo(carte);
+    const majBoussole = () => {
+      // direction réelle du nord à l'écran (point situé au nord du centre)
+      const c = carte.getCenter(), a = carte.latLngToContainerPoint(c), b = carte.latLngToContainerPoint([c.lat + 0.001, c.lng]);
+      const ang = Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI;
+      const rose = boussole.getContainer().querySelector('.rose');
+      rose.setAttribute('transform', 'rotate(' + ang.toFixed(1) + ' 32 32)');
+      // lettres toujours droites
+      rose.querySelectorAll('text').forEach(t => t.setAttribute('transform', 'rotate(' + (-ang).toFixed(1) + ' ' + t.getAttribute('x') + ' ' + (t.getAttribute('y') - 3) + ')'));
+      boussole.getContainer().classList.toggle('tournee', Math.abs(ang) > 0.5);
+    };
+    carte.on('rotate move zoomend viewreset', majBoussole); majBoussole();
     // touches : R tourne de 15° (Maj + R dans l'autre sens), N remet le nord en haut
     document.addEventListener('keydown', e => {
       if (!carte.setBearing || e.metaKey || e.ctrlKey || (e.target.matches && e.target.matches('input, textarea, select')) || !$('#vue3d').hidden) return;
