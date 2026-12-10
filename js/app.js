@@ -116,8 +116,38 @@
   const cadPlan = L.tileLayer.wms('https://data.geopf.fr/wms-v/ows', { layers: 'CADASTRALPARCELS.PCI_VECTEUR', format: 'image/png', transparent: true,
     version: '1.3.0', tileSize: 512, minZoom: 15, maxZoom: 22, pane: 'cadastre', attribution: '© IGN Géoplateforme' });
 
-  const carte = L.map('carte', { maxZoom: 22 }).setView([46.6, 2.4], 6);
-  carte.createPane('cadastre'); carte.getPane('cadastre').style.zIndex = 250;
+  // carte orientable comme Google Earth : Maj + glisser ou Maj + molette pour tourner, boussole pour revenir au nord
+  const carte = L.map('carte', { maxZoom: 22, rotate: true, bearing: 0, touchRotate: true, shiftKeyRotate: true, pitchDrag: false, touchPitch: false, boxZoom: false,
+    rotateControl: { closeOnZeroBearing: false, position: 'topleft' } }).setView([46.6, 2.4], 6);
+  (() => {
+    const zone = carte.getContainer();
+    let rot = null;
+    const angle = e => { const r = zone.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
+    zone.addEventListener('mousedown', e => {
+      if (!e.shiftKey || e.button !== 0 || !carte.setBearing) return;
+      rot = { a0: angle(e), b0: carte.getBearing(), x: e.clientX, y: e.clientY, bouge: false };
+      carte.dragging.disable();
+    }, true);
+    document.addEventListener('mousemove', e => {
+      if (!rot) return;
+      if (Math.hypot(e.clientX - rot.x, e.clientY - rot.y) > 4) rot.bouge = true;
+      if (rot.bouge) carte.setBearing(rot.b0 + angle(e) - rot.a0);
+    });
+    document.addEventListener('mouseup', () => {
+      if (!rot) return;
+      if (rot.bouge) { carte._rotationRecente = Date.now(); } // le clic qui suit n'est pas une sélection
+      rot = null; carte.dragging.enable();
+    });
+    const bous = zone.querySelector('.leaflet-control-rotate-toggle');
+    if (bous) { bous.title = 'Boussole : cliquez pour remettre le nord en haut, glissez pour tourner (ou Maj + glisser sur la carte, touches R / N)'; bous.setAttribute('aria-label', 'Remettre le nord en haut'); }
+    // touches : R tourne de 15° (Maj + R dans l'autre sens), N remet le nord en haut
+    document.addEventListener('keydown', e => {
+      if (!carte.setBearing || e.metaKey || e.ctrlKey || (e.target.matches && e.target.matches('input, textarea, select')) || !$('#vue3d').hidden) return;
+      if (e.key === 'r' || e.key === 'R') carte.setBearing(carte.getBearing() + (e.shiftKey ? -15 : 15));
+      else if (e.key === 'n' || e.key === 'N') carte.setBearing(0);
+    });
+  })();
+  carte.createPane('cadastre', carte.getPane('rotatePane') || undefined); carte.getPane('cadastre').style.zIndex = 250; // tourne avec la carte
   const cadRendu = L.canvas({ pane: 'cadastre', padding: 0.3 });
   carte.on('moveend', planifierCadPhoto);
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(carte);
@@ -903,7 +933,7 @@
     if (occupe) { message('Lecture du bâtiment précédent en cours, patientez un instant…', 'info'); return; }
     const p = GEO.versL93(lon, lat);
     for (const b of batiments) {
-      if (M.dansPolygone(p, b.anneaux.map(a => a.sommets))) { selectionner(b.id, false, ajouter); return; }
+      if (M.dansPolygone(p, b.anneaux.map(a => a.sommets))) { message('', ''); selectionner(b.id, false, ajouter); return; }
     }
     if (carte.getZoom() < 17) { message('Zoomez davantage pour cliquer sur un bâtiment précis.', 'info'); return; }
     occupe = true;
@@ -1227,6 +1257,7 @@
       return;
     }
     const oe = e.originalEvent || {};
+    if (carte._rotationRecente && Date.now() - carte._rotationRecente < 400) return; // fin d'une rotation, pas un clic
     analyser(e.latlng.lng, e.latlng.lat, oe.shiftKey || oe.metaKey || oe.ctrlKey);
   });
 
