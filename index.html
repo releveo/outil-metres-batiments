@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Métrés des façades</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="style.css?v=78">
+  <link rel="stylesheet" href="style.css?v=80">
 </head>
 <body class="sombre">
   <header class="barre-outils">
@@ -45,6 +45,7 @@
             <button id="n3d-orbite" class="flot-btn on" title="Orbite : clic gauche pour tourner autour"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a8 4 0 1 0 8 4"/><path d="M20 8V4h-4"/><ellipse cx="12" cy="13" rx="4" ry="7"/></svg></button>
             <button id="n3d-pan" class="flot-btn " title="Déplacer : clic gauche pour faire glisser la vue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
             <button id="n3d-cadrer" class="flot-btn " title="Cadrer : revenir à la vue de départ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6"/></svg></button>
+            <button id="n3d-orient" class="flot-btn" title="Orientation et inclinaison (comme Google Earth)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 5l2.5 7h-5z" fill="currentColor"/><path d="M12 19l-2.5-7h5z"/></svg></button>
             <span class="flot-sep"></span>
             <button id="m3d-distance" class="flot-btn " title="Distance / hauteur : cliquez deux points"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17 17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg></button>
             <button id="m3d-surface" class="flot-btn " title="Surface : cliquez les angles d’une façade ou d’un pan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l6-4 8 5-2 10H7z"/></svg></button>
@@ -87,7 +88,7 @@
             <li><b>Photo</b> : la vue aérienne de l’IGN, avec les limites de parcelles en orange.</li>
             <li><b>Pro</b> : un plan sombre façon logiciel de dessin (DAO), sans photo, pour lire les cotes.</li>
             <li>En bas à droite, <b>Cotes</b> affiche ou cache les longueurs des murs, <b>Cadastre</b> affiche ou cache les parcelles.</li>
-            <li><b>Tourner la carte</b> (comme Google Earth) : maintenez <kbd>Maj</kbd> et glissez sur la carte, ou <kbd>Maj</kbd> + molette. Touche <kbd>R</kbd> : +15° (<kbd>Maj</kbd> + <kbd>R</kbd> dans l’autre sens). La <b>boussole</b> en haut à droite de la carte montre toujours le nord (flèche rouge) ; un clic dessus remet le nord en haut (touche <kbd>N</kbd>). Tous les outils marchent carte tournée.</li>
+            <li><b>Tourner la carte</b> (comme Google Earth) : maintenez <kbd>Maj</kbd> et glissez sur la carte, ou <kbd>Maj</kbd> + molette. Touche <kbd>R</kbd> : +15° (<kbd>Maj</kbd> + <kbd>R</kbd> dans l’autre sens). La <b>boussole</b> en haut à droite de la carte montre toujours le nord (flèche rouge). Un clic dessus ouvre le panneau <b>Inclinaison / Orientation</b> (comme Google Earth) : curseur d’orientation de 0 à 360°, curseur d’inclinaison pour pencher le plan, et « Rétablir l’orientation ». Double-clic sur la boussole ou touche <kbd>N</kbd> : nord en haut, vue du dessus. Le même panneau existe dans la vue 3D (bouton boussole en bas). Tous les outils marchent carte tournée.</li>
           </ul>
           <h4>Couleurs des murs</h4>
           <ul class="legende-aide">
@@ -153,7 +154,7 @@
             <li><kbd>D</kbd> mesurer une distance</li><li><kbd>S</kbd> mesurer une surface</li>
             <li><kbd>Entrée</kbd> ou double-clic : terminer une mesure</li><li><kbd>Retour arrière</kbd> enlever le dernier point</li>
             <li><kbd>Échap</kbd> annuler l’outil en cours, fermer ce guide</li><li><kbd>Maj</kbd> + clic : sélection multiple</li>
-            <li><kbd>Maj</kbd> + glisser : tourner la carte</li><li><kbd>R</kbd> / <kbd>Maj</kbd> + <kbd>R</kbd> tourner de 15°, <kbd>N</kbd> nord en haut</li>
+            <li><kbd>Maj</kbd> + glisser : tourner la carte</li><li><kbd>R</kbd> / <kbd>Maj</kbd> + <kbd>R</kbd> tourner de 15°, <kbd>N</kbd> nord en haut et vue du dessus</li>
           </ul>
         </section>
         <section id="a-donnees"><h3>D’où viennent les chiffres</h3>
@@ -185,11 +186,12 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-  <script src="js/geo.js?v=78"></script>
-  <script src="js/mesure.js?v=78"></script>
-  <script src="js/coupe.js?v=78"></script>
-  <script src="js/export.js?v=78"></script>
-  <script src="js/vue3d.js?v=78"></script>
-  <script src="js/app.js?v=78"></script>
+  <script src="js/geo.js?v=80"></script>
+  <script src="js/mesure.js?v=80"></script>
+  <script src="js/coupe.js?v=80"></script>
+  <script src="js/orientation.js?v=80"></script>
+  <script src="js/export.js?v=80"></script>
+  <script src="js/vue3d.js?v=80"></script>
+  <script src="js/app.js?v=80"></script>
 </body>
 </html>

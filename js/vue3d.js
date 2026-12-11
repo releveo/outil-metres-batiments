@@ -550,6 +550,24 @@ const VUE3D = (() => {
     });
     cube.querySelector('.cube-maison').onclick = accueil;
     conteneur.appendChild(cube);
+    // panneau Inclinaison / Orientation (nord = -Z, est = +X ; inclinaison 0 = vue du dessus)
+    const lireCam = () => {
+      const v = cam.position.clone().sub(controles.target), L = v.length() || 1;
+      return { orientation: (Math.atan2(-v.x, v.z) * 180 / Math.PI + 360) % 360, inclinaison: Math.acos(Math.max(-1, Math.min(1, v.y / L))) * 180 / Math.PI };
+    };
+    const panneauOrient = ORIENTATION.creer({
+      conteneur, inclinaisonMax: 88, lire: lireCam,
+      ecrire: (a, i) => {
+        anim3 = null;
+        const v = cam.position.clone().sub(controles.target), L = v.length();
+        const t = Math.max(0.5, Math.min(88, i)) * Math.PI / 180, h = a * Math.PI / 180;
+        cam.position.copy(controles.target).add(new THREE.Vector3(-L * Math.sin(t) * Math.sin(h), L * Math.cos(t), L * Math.sin(t) * Math.cos(h)));
+        controles.update();
+      },
+      retablir: () => { const c = controles.target.clone(); animer(c.clone().add(new THREE.Vector3(0, 1, 0.002).normalize().multiplyScalar(cam.position.distanceTo(c))), c); }
+    });
+    document.getElementById('n3d-orient').onclick = () => panneauOrient.basculer();
+    controles.addEventListener('change', () => panneauOrient.maj());
     const majCube = () => {
       const e = cam.matrixWorldInverse.elements;
       camEl.style.transform = 'matrix3d(' + [e[0], -e[1], e[2], 0, e[4], -e[5], e[6], 0, e[8], -e[9], e[10], 0, 0, 0, 0, 1].join(',') + ') translate(40px, 40px)';
@@ -730,7 +748,7 @@ const VUE3D = (() => {
       renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
     };
     window.addEventListener('resize', redim);
-    scene = { renderer, redim, sc, grpVoisins, arreter: () => { cancelAnimationFrame(anim); document.removeEventListener('keydown', clavier); etiquettes.forEach(t => t.el.remove()); cube.remove(); bulle.remove(); resultat(''); } };
+    scene = { renderer, redim, sc, grpVoisins, arreter: () => { cancelAnimationFrame(anim); document.removeEventListener('keydown', clavier); etiquettes.forEach(t => t.el.remove()); cube.remove(); panneauOrient.el.remove(); bulle.remove(); resultat(''); } };
   }
 
   function fermer() {

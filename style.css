@@ -384,3 +384,15 @@ body.mode-pro .boussole .sud { fill: #94a3b8; }
 .nom-ligne { display: flex; align-items: center; gap: 2px; }
 .nom-ligne #nom { flex: 1; min-width: 0; }
 #nom:hover { background: rgba(29,78,216,.06); }
+
+/* Panneau Inclinaison / Orientation (façon Google Earth) */
+.panneau-orient { position: absolute; right: 12px; top: 84px; max-width: calc(100% - 24px); box-sizing: border-box; z-index: 1000; width: 270px; background: rgba(32,33,36,.95); color: #e8eaed;
+  border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.35); padding: 34px 16px 12px; font: 13px system-ui, sans-serif; }
+.panneau-orient[hidden] { display: none; }
+.vue3d .panneau-orient, #toile3d .panneau-orient { top: 120px; }
+.po-fermer { position: absolute; right: 8px; top: 6px; border: 0; background: none; color: #e8eaed; font-size: 16px; cursor: pointer; padding: 4px 6px; }
+.po-ligne { display: grid; grid-template-columns: 82px 1fr 58px; align-items: center; gap: 8px; margin: 6px 0 12px; }
+.po-ligne input[type=range] { width: 100%; accent-color: #8ab4f8; cursor: pointer; }
+.po-ligne b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; color: #bdc1c6; font-size: 12px; }
+.po-retablir { border: 0; background: none; color: #8ab4f8; cursor: pointer; padding: 4px 0 0; font: inherit; text-align: left; white-space: normal; width: 100%; }
+.po-retablir:hover { text-decoration: underline; }

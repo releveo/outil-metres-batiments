@@ -145,17 +145,25 @@
       onAdd() {
         const d = L.DomUtil.create('button', 'boussole');
         d.type = 'button';
-        d.title = 'Boussole : la flèche rouge montre le nord. Cliquez pour remettre le nord en haut (touche N). Pour tourner : Maj + glisser sur la carte, ou touche R.';
-        d.setAttribute('aria-label', 'Boussole, remettre le nord en haut');
+        d.title = 'Boussole : la flèche rouge montre le nord. Cliquez pour régler l’orientation et l’inclinaison. Double-clic : nord en haut (touche N).';
+        d.setAttribute('aria-label', 'Boussole : orientation et inclinaison');
         d.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><g class="rose">' +
           '<circle cx="32" cy="32" r="29" class="fond"/>' +
           '<path d="M32 9 L38 32 L32 29 L26 32 Z" class="nord"/><path d="M32 55 L26 32 L32 35 L38 32 Z" class="sud"/>' +
           '<text x="32" y="8.5" class="n">N</text><text x="57" y="35" class="l">E</text><text x="32" y="61.5" class="l">S</text><text x="7" y="35" class="l">O</text>' +
           '</g></svg>';
         L.DomEvent.disableClickPropagation(d);
-        L.DomEvent.on(d, 'click', () => carte.setBearing && carte.setBearing(0));
+        L.DomEvent.on(d, 'click', () => panneauOrient.basculer());
+        L.DomEvent.on(d, 'dblclick', e => { L.DomEvent.stop(e); if (carte.setBearing) { carte.setBearing(0); if (carte.setPitch) carte.setPitch(0); } panneauOrient.maj(); });
         return d;
       }
+    });
+    // panneau façon Google Earth (orientation = direction regardée, 0° = nord en haut)
+    const panneauOrient = ORIENTATION.creer({
+      conteneur: zone, inclinaisonMax: 60,
+      lire: () => ({ orientation: 360 - (carte.getBearing ? carte.getBearing() : 0), inclinaison: carte.getPitch ? carte.getPitch() : 0 }),
+      ecrire: (a, i) => { if (carte.setBearing) carte.setBearing((360 - a) % 360); if (carte.setPitch) carte.setPitch(i); },
+      retablir: () => { if (carte.setBearing) carte.setBearing(0); if (carte.setPitch) carte.setPitch(0); }
     });
     const boussole = new Boussole().addTo(carte);
     const majBoussole = () => {
@@ -168,12 +176,12 @@
       rose.querySelectorAll('text').forEach(t => t.setAttribute('transform', 'rotate(' + (-ang).toFixed(1) + ' ' + t.getAttribute('x') + ' ' + (t.getAttribute('y') - 3) + ')'));
       boussole.getContainer().classList.toggle('tournee', Math.abs(ang) > 0.5);
     };
-    carte.on('rotate move zoomend viewreset', majBoussole); majBoussole();
+    carte.on('rotate pitch move zoomend viewreset', () => { majBoussole(); panneauOrient.maj(); }); majBoussole();
     // touches : R tourne de 15° (Maj + R dans l'autre sens), N remet le nord en haut
     document.addEventListener('keydown', e => {
       if (!carte.setBearing || e.metaKey || e.ctrlKey || (e.target.matches && e.target.matches('input, textarea, select')) || !$('#vue3d').hidden) return;
       if (e.key === 'r' || e.key === 'R') carte.setBearing(carte.getBearing() + (e.shiftKey ? -15 : 15));
-      else if (e.key === 'n' || e.key === 'N') carte.setBearing(0);
+      else if (e.key === 'n' || e.key === 'N') { carte.setBearing(0); if (carte.setPitch) carte.setPitch(0); }
     });
   })();
   carte.createPane('cadastre', carte.getPane('rotatePane') || undefined); carte.getPane('cadastre').style.zIndex = 250; // tourne avec la carte
