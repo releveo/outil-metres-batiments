@@ -374,3 +374,13 @@ body.mode-pro .boussole { background: rgba(24,28,34,.92); }
 body.mode-pro .boussole .fond { stroke: #3b4350; }
 body.mode-pro .boussole text.l { fill: #cbd5e1; }
 body.mode-pro .boussole .sud { fill: #94a3b8; }
+
+/* Renommer un bâtiment */
+.renommer { border: 0; background: none; color: #6b7280; cursor: pointer; font-size: 13px; padding: 0 4px; margin-left: 4px; opacity: .55; line-height: 1; }
+.renommer:hover { opacity: 1; color: #1d4ed8; }
+#liste li .renommer { opacity: 0; }
+#liste li:hover .renommer, #liste li.actif .renommer { opacity: .6; }
+.champ-renommer { font: inherit; font-weight: 600; width: 100%; max-width: 220px; padding: 1px 4px; border: 1px solid #1d4ed8; border-radius: 4px; }
+.nom-ligne { display: flex; align-items: center; gap: 2px; }
+.nom-ligne #nom { flex: 1; min-width: 0; }
+#nom:hover { background: rgba(29,78,216,.06); }

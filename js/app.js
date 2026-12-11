@@ -62,7 +62,8 @@
   async function nettoyerGrilles() {
     try {
       const utiles = new Set();
-      for (let b of batiments) for (; b; b = b.origine) utiles.add(cleGrille(b));
+      const garder = b => { for (; b; b = b.origine) { utiles.add(cleGrille(b)); (b.fusionDe || []).forEach(garder); } };
+      batiments.forEach(garder);
       for (const k of await IDB.cles()) if (!utiles.has(k)) { await IDB.effacer(k); grillesMem.delete(k); }
     } catch (e) { /* rien */ }
   }
@@ -268,8 +269,11 @@
   const racine = b => { while (b.origine) b = b.origine; return b; };
 
   /* Au démarrage : grilles depuis IndexedDB (et reprise des anciennes grilles stockées dans la liste). */
-  async function chargerGrilles() {
-    for (let b of batiments) for (; b; b = b.origine) {
+  async function chargerGrilles(liste = batiments) {
+    const tous = [];
+    const ajouter = b => { for (; b; b = b.origine) { tous.push(b); (b.fusionDe || []).forEach(ajouter); } };
+    liste.forEach(ajouter);
+    for (const b of tous) {
       const k = cleGrille(b);
       if (grillesMem.has(k)) continue;
       try {
@@ -680,10 +684,26 @@
     ul.innerHTML = batiments.map(b => {
       const r = calculer(b);
       return '<li data-id="' + b.id + '" class="' + (b.id === selection ? 'actif' : multi.has(b.id) ? 'actif second' : '') + '">' +
-        '<span class="nom">' + echap(b.nom) + '</span>' +
+        '<span class="nom">' + echap(b.nom) + '<button class="renommer" title="Renommer ce bâtiment" aria-label="Renommer">✎</button></span>' +
         '<span class="sous">' + echap(b.adresse || 'Adresse inconnue') + '</span>' +
         '<span class="valeur">' + nb(r.facades) + ' m<small>murs ext.</small></span></li>';
     }).join('') + (batiments.length > 1 && multi.size < 2 ? '<li class="astuce">Maj + clic (sur la liste ou la carte) pour en sélectionner plusieurs : totaux et 3D commune.</li>' : '');
+    // renommer : crayon ou double-clic sur le nom
+    const renommer = li => {
+      const b = batiments.find(x => x.id === li.dataset.id), sp = li.querySelector('.nom');
+      if (!b || sp.querySelector('input')) return;
+      sp.innerHTML = '<input class="champ-renommer" aria-label="Nouveau nom">';
+      const inp = sp.querySelector('input');
+      inp.value = b.nom; inp.focus(); inp.select();
+      let fini = false;
+      const fin = garder => { if (fini) return; fini = true;
+        const v = inp.value.trim(); if (garder && v) b.nom = v; sauver(); toutAfficher(); };
+      inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') fin(true); else if (e.key === 'Escape') fin(false); };
+      inp.onblur = () => fin(true);
+      inp.onclick = e => e.stopPropagation();
+    };
+    ul.querySelectorAll('li[data-id] .renommer').forEach(bt => bt.onclick = ev => { ev.stopPropagation(); renommer(bt.closest('li')); });
+    ul.querySelectorAll('li[data-id] .nom').forEach(sp => sp.ondblclick = ev => { ev.stopPropagation(); renommer(sp.closest('li')); });
     ul.querySelectorAll('li[data-id]').forEach(li => li.onclick = ev => {
       const plus = ev.shiftKey || ev.metaKey || ev.ctrlKey;
       selectionner(li.dataset.id, !plus, plus);
@@ -778,7 +798,7 @@
 
     zone.innerHTML =
       '<div class="tete">' +
-        '<input id="nom" value="' + echap(bat.nom) + '" aria-label="Nom du bâtiment">' +
+        '<span class="nom-ligne"><input id="nom" value="' + echap(bat.nom) + '" aria-label="Nom du bâtiment" title="Cliquez pour renommer"><button id="btn-renommer" class="renommer" title="Renommer ce bâtiment" aria-label="Renommer">✎</button></span>' +
         '<input id="adresse" class="adresse" value="' + echap(bat.adresse || '') + '" placeholder="Adresse inconnue : cliquez pour la saisir" aria-label="Adresse">' +
         (bat.parcelle ? '<div class="sous">Parcelle ' + echap(bat.parcelle) + '</div>' : '') +
         '<div class="badges">' + source + etatLidar + '</div>' +
@@ -818,6 +838,7 @@
         'Rattacher les petits murs (moins de 30 cm) à leurs voisins <span class="gris">' + nbPetits + ' concerné' + (nbPetits > 1 ? 's' : '') + '</span></label>' : '') +
       '<div class="outils">' +
         (bat.origine ? '<button id="btn-annuler">Annuler la coupe</button>' : '') +
+        (bat.fusionDe ? '<button id="btn-separer" title="Retrouver les bâtiments d’avant la réunion">Séparer</button>' : '') +
         '<button id="btn-3d" class="primaire">Vue 3D</button>' +
         '<button id="btn-couper">Couper</button>' +
         '<button id="btn-suppr" class="danger">Supprimer</button>' +
@@ -842,6 +863,8 @@
         : '<p class="aide">Aucune mesure. Outils « Distance » (D) et « Surface » (S) dans la barre du haut, ou dans la vue 3D pour mesurer une hauteur ou la surface d’une façade ou d’un pan de toit.</p>');
 
     $('#nom').onchange = e => { bat.nom = e.target.value.trim() || bat.nom; sauver(); afficherListe(); };
+    $('#nom').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+    $('#btn-renommer').onclick = () => { $('#nom').focus(); $('#nom').select(); };
     $('#adresse').onchange = e => { bat.adresse = e.target.value.trim(); sauver(); afficherListe(); };
     $('#hspm').onchange = e => { appliquerSaisie(bat, 'hspm', e.target.value); sauver(); toutAfficher(); };
     $('#niveaux').onchange = e => { appliquerSaisie(bat, 'niveaux', e.target.value); sauver(); toutAfficher(); };
@@ -853,6 +876,15 @@
     $('#btn-3d').onclick = () => ouvrir3D(bat);
     if ($('#btn-relidar')) $('#btn-relidar').onclick = () => { mesurerHauteurs(bat); afficherDetail(); };
     if ($('#rattacher')) $('#rattacher').onchange = e => { bat.rattacher = e.target.checked; murEdite = null; sauver(); toutAfficher(); };
+    if ($('#btn-separer')) $('#btn-separer').onclick = () => {
+      const pos = batiments.indexOf(bat);
+      batiments.splice(pos, 1, ...bat.fusionDe);
+      multi.clear();
+      sauver();
+      chargerGrilles(bat.fusionDe).then(() => toutAfficher());
+      message('Réunion annulée : les bâtiments sont de nouveau séparés.', 'info');
+      selectionner(bat.fusionDe[0].id, false);
+    };
     if ($('#btn-annuler')) $('#btn-annuler').onclick = () => {
       const freres = batiments.filter(b => b.coupeDe === bat.coupeDe);
       const pos = batiments.indexOf(freres[0]);
@@ -908,10 +940,46 @@
       (t.sansH ? '<p class="aide">' + t.sansH + ' bâtiment(s) ont des murs sans hauteur, non comptés dans les surfaces.</p>' : '') +
       '<p class="aide">Les murs mitoyens entre deux bâtiments sélectionnés sont comptés une fois dans chacun.</p>' +
       '<div class="outils"><button id="btn-3d-multi" class="primaire">Vue 3D des ' + bs.length + ' bâtiments</button>' +
+      '<button id="btn-reunir" title="Fusionner les bâtiments sélectionnés (ils doivent se toucher) en un seul bâtiment : les murs entre eux disparaissent">Réunir en un seul bâtiment</button>' +
       '<button id="btn-multi-fin">Ne garder que ' + echap(batiments.find(b => b.id === selection).nom) + '</button></div>' +
       '<div class="pp">Détail : ' + echap(batiments.find(b => b.id === selection).nom) + '</div></div>');
     $('#btn-3d-multi').onclick = () => ouvrir3D(batsMulti());
     $('#btn-multi-fin').onclick = () => selectionner(selection, false);
+    $('#btn-reunir').onclick = () => reunir(batsMulti());
+  }
+
+  /* Réunit des bâtiments qui se touchent en un seul (annulable avec « Séparer ») */
+  function reunir(bs) {
+    if (bs.length < 2) return;
+    const anneaux = COUPE.fusionner(bs);
+    if (!anneaux) { message('Réunion impossible : ces bâtiments ne se touchent pas. Sélectionnez des bâtiments collés les uns aux autres.', 'erreur'); return; }
+    const p0 = bs[0];
+    const uniques = t => [...new Set(t.filter(Boolean))];
+    const rues = bs.map(b => racine(b).cotesRue);
+    const bat = {
+      id: 'b' + Date.now().toString(36),
+      nom: bs.map(b => b.nom).join(' + '),
+      adresse: uniques(bs.map(b => b.adresse)).join(' / '),
+      parcelle: uniques(bs.map(b => b.parcelle)).join(', '),
+      source: bs.every(b => b.source === 'cadastre') ? 'cadastre' : 'bdtopo',
+      precisionIGN: Math.max(...bs.map(b => b.precisionIGN || 0)),
+      date: new Date().toISOString(),
+      anneaux,
+      fusionDe: bs,
+      reglagesMurs: bs.flatMap(b => b.reglagesMurs || []),
+      mesures: bs.flatMap(b => b.mesures || [])
+    };
+    if (rues.every(Boolean)) bat.cotesRue = rues.flat();
+    ['hspm', 'niveaux'].forEach(k => { const v = bs.find(b => b[k]); if (v) bat[k] = v[k]; });
+    const pos = Math.min(...bs.map(b => batiments.indexOf(b)));
+    batiments = batiments.filter(b => !bs.includes(b));
+    batiments.splice(pos, 0, bat);
+    multi.clear();
+    sauver();
+    mesurerHauteurs(bat);
+    if (!bat.cotesRue) reperRueCour(bat);
+    message(bs.length + ' bâtiments réunis en « ' + bat.nom + ' ». Bouton « Séparer » pour revenir en arrière.', 'info');
+    selectionner(bat.id, false);
   }
 
   function toutAfficher() { dessiner(); afficherListe(); afficherDetail(); blocMulti($('#detail')); dessinerMesuresEnregistrees(); }
@@ -1093,7 +1161,7 @@
     coupe = { bat, p1: null };
     $('#outil-couper').classList.add('actif'); $('#outil-selection').classList.remove('actif');
     document.body.classList.add('mode-coupe');
-    message('Découpe : cliquez un premier point, puis un second point de part et d’autre du bâtiment. Échap pour annuler.', 'info');
+    message('Découpe : cliquez un premier point, puis un second de l’autre côté du bâtiment à couper (n’importe quel bâtiment de la liste). Échap pour annuler.', 'info');
   }
   function finirCoupe() {
     coupe = null;
@@ -1266,10 +1334,17 @@
         return;
       }
       if (M.len(M.sub(p, coupe.p1)) < 0.5) return;
-      const bat = coupe.bat;
-      const morceaux = COUPE.couper(bat, coupe.p1, p);
+      // on coupe le bâtiment que le trait traverse (le sélectionné d'abord, sinon un autre de la liste)
+      const p1 = coupe.p1;
+      const candidats = [coupe.bat, ...batsMulti(), ...batiments].filter((b, i, t) => b && t.indexOf(b) === i);
+      let bat = null, morceaux = null;
+      for (const b of candidats) {
+        if (!COUPE.traverse(b, p1, p)) continue;
+        const m = COUPE.couper(b, p1, p);
+        if (m) { bat = b; morceaux = m; break; }
+      }
       finirCoupe();
-      if (!morceaux) { message('Le trait ne traverse pas le bâtiment : rien n’a été coupé.', 'erreur'); return; }
+      if (!morceaux) { message('Le trait ne traverse aucun bâtiment de la liste : rien n’a été coupé. Tracez-le d’un côté à l’autre du bâtiment.', 'erreur'); return; }
       const pos = batiments.indexOf(bat);
       const marque = 'c' + Date.now().toString(36);
       const nouveaux = morceaux.map((anneaux, i) => Object.assign({}, bat, {
@@ -1279,7 +1354,7 @@
       }));
       batiments.splice(pos, 1, ...nouveaux);
       sauver();
-      message('Bâtiment coupé en ' + nouveaux.length + ' parties.', 'info');
+      message('« ' + bat.nom + ' » coupé en ' + nouveaux.length + ' parties.', 'info');
       multi.delete(bat.id);
       selectionner(nouveaux[0].id, false);
       return;
@@ -1293,7 +1368,7 @@
   $('#outil-selection').onclick = () => { if (coupe) { finirCoupe(); message('', ''); } if (mesure) { arreterMesure(); message('', ''); } };
   $('#outil-distance').onclick = () => demarrerMesure('distance');
   $('#outil-surface').onclick = () => demarrerMesure('surface');
-  $('#outil-couper').onclick = () => { const b = batSel(); if (b) demarrerCoupe(b); else message('Sélectionnez d’abord un bâtiment à couper.', 'info'); };
+  $('#outil-couper').onclick = () => { if (batiments.length) demarrerCoupe(batSel() || null); else message('Ajoutez d’abord un bâtiment en cliquant sur son toit.', 'info'); };
   $('#outil-3d').onclick = () => { const b = batSel(); if (multi.size > 1) ouvrir3D(batsMulti()); else if (b) ouvrir3D(b); else message('Sélectionnez d’abord un bâtiment.', 'info'); };
   $('#voisins3d').checked = localStorage.getItem('metres-voisins3d') !== 'non';
   $('#voisins3d').onchange = () => { localStorage.setItem('metres-voisins3d', $('#voisins3d').checked ? 'oui' : 'non'); VUE3D.voisins($('#voisins3d').checked); };
